@@ -44,6 +44,7 @@
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host_view.h"
@@ -83,15 +84,18 @@ constexpr int kTargetThumbWidth = 360;
 constexpr int kTargetThumbHeight = 202;
 constexpr uint32_t kMaxDownloadBitmapPx = 1600;
 constexpr int kMinSeoImagePx = 48;
-constexpr int kMaxStoredThumbWidth = 360;
-constexpr int kMaxStoredThumbHeight = 240;
-constexpr int kSnapshotAspectWidth = 16;
-constexpr int kSnapshotAspectHeight = 10;
+constexpr int kMaxStoredThumbWidth = 280;
+constexpr int kMaxStoredThumbHeight = 280;
 constexpr int kThumbnailJpegQuality = 82;
 constexpr int kPageSnapshotDelayMs = 550;
+constexpr int kSpaReprobeDelayMs = 500;
 
-constexpr char16_t kExtractPreviewImageScript[] = uR"JS(
-(() => {
+std::u16string BuildExtractPreviewImageScript(const GURL& stale_url) {
+  std::string stale_json =
+      base::WriteJson(base::Value(stale_url.is_valid() ? stale_url.spec() : ""))
+          .value_or("\"\"");
+  std::string script = R"JS(
+((staleUrl) => {
   const resolve = (raw) => {
     if (!raw || typeof raw !== 'string') {
       return '';
@@ -106,12 +110,73 @@ constexpr char16_t kExtractPreviewImageScript[] = uR"JS(
           parsed.protocol === 'http:' ||
           parsed.protocol === 'data:' ||
           parsed.protocol === 'blob:') {
+        if (staleUrl && parsed.href === staleUrl) {
+          return '';
+        }
         return parsed.href;
       }
     } catch {
     }
     return '';
   };
+
+  if (navigator.mediaSession &&
+      navigator.mediaSession.metadata &&
+      Array.isArray(navigator.mediaSession.metadata.artwork)) {
+    let bestSrc = '';
+    let bestArea = -1;
+    for (const art of navigator.mediaSession.metadata.artwork) {
+      if (!art || typeof art.src !== 'string') {
+        continue;
+      }
+      const resolved = resolve(art.src);
+      if (!resolved) {
+        continue;
+      }
+      let area = 0;
+      if (typeof art.sizes === 'string') {
+        const parts = art.sizes.toLowerCase().split('x');
+        if (parts.length === 2) {
+          const w = parseInt(parts[0], 10);
+          const h = parseInt(parts[1], 10);
+          if (Number.isFinite(w) && Number.isFinite(h)) {
+            area = w * h;
+          }
+        }
+      }
+      if (area >= bestArea) {
+        bestArea = area;
+        bestSrc = resolved;
+      }
+    }
+    if (bestSrc) {
+      return bestSrc;
+    }
+  }
+
+  try {
+    const loc = new URL(location.href);
+    const host = loc.hostname.replace(/^www\./, '').replace(/^m\./, '');
+    let ytId = '';
+    if (host === 'youtube.com' || host === 'music.youtube.com') {
+      if (loc.pathname === '/watch') {
+        ytId = loc.searchParams.get('v') || '';
+      } else if (loc.pathname.startsWith('/shorts/') ||
+                 loc.pathname.startsWith('/live/')) {
+        ytId = loc.pathname.split('/')[2] || '';
+      }
+    } else if (host === 'youtu.be') {
+      ytId = loc.pathname.slice(1).split('/')[0] || '';
+    }
+    if (/^[A-Za-z0-9_-]{11}$/.test(ytId)) {
+      const ytThumb = resolve('https://i.ytimg.com/vi/' + ytId + '/hqdefault.jpg');
+      if (ytThumb) {
+        return ytThumb;
+      }
+    }
+  } catch {
+  }
+
   const selectors = [
     'meta[property="og:image:secure_url"]',
     'meta[property="og:image"]',
@@ -136,6 +201,14 @@ constexpr char16_t kExtractPreviewImageScript[] = uR"JS(
       return resolved;
     }
   }
+
+  for (const video of document.querySelectorAll('video[poster]')) {
+    const resolved = resolve(video.getAttribute('poster'));
+    if (resolved) {
+      return resolved;
+    }
+  }
+
   const pickFromJsonLd = (node) => {
     if (!node || typeof node !== 'object') {
       return '';
@@ -188,8 +261,10 @@ constexpr char16_t kExtractPreviewImageScript[] = uR"JS(
     }
   }
   return '';
-})()
-)JS";
+}))JS";
+  script += "(" + stale_json + ");";
+  return base::UTF8ToUTF16(script);
+}
 
 bool WriteBytesAtomically(const base::FilePath& temp_path,
                           const base::FilePath& final_path,
@@ -624,10 +699,14 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     }
   }
 
-  void PrimaryPageChanged(content::Page& page) override {
-    GURL current_url = page.GetMainDocument().GetLastCommittedURL();
-    if (current_url.EqualsIgnoringRef(committed_url_)) {
+  void HandleUrlChange(const GURL& current_url, bool same_document) {
+    if (current_url.is_empty() || current_url.EqualsIgnoringRef(committed_url_)) {
       return;
+    }
+    if (same_document && downloaded_seo_url_.is_valid()) {
+      stale_seo_url_ = downloaded_seo_url_;
+    } else if (!same_document) {
+      stale_seo_url_ = GURL();
     }
     committed_url_ = current_url;
     ++navigation_epoch_;
@@ -635,6 +714,55 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     downloaded_seo_url_ = GURL();
     ProbePagePreviewImage();
     SchedulePageSnapshot();
+    if (same_document) {
+      ScheduleSpaReprobe(navigation_epoch_, 2);
+    }
+  }
+
+  void ScheduleSpaReprobe(uint64_t epoch, int remaining) {
+    if (remaining <= 0) {
+      return;
+    }
+    spa_reprobe_timer_.Start(
+        FROM_HERE,
+        base::Milliseconds(kSpaReprobeDelayMs * (3 - remaining)),
+        base::BindOnce(&AppTabThumbnailTracker::OnSpaSettled,
+                       weak_ptr_factory_.GetWeakPtr(),
+                       epoch,
+                       remaining - 1));
+  }
+
+  void OnSpaSettled(uint64_t epoch, int remaining) {
+    if (epoch != navigation_epoch_) {
+      return;
+    }
+    ProbePagePreviewImage();
+    if (!has_seo_thumbnail_) {
+      SchedulePageSnapshot();
+    }
+    ScheduleSpaReprobe(epoch, remaining);
+  }
+
+  void DidFinishNavigation(
+      content::NavigationHandle* navigation_handle) override {
+    if (!navigation_handle ||
+        !navigation_handle->IsInPrimaryMainFrame() ||
+        !navigation_handle->HasCommitted()) {
+      return;
+    }
+    HandleUrlChange(navigation_handle->GetURL(),
+                    navigation_handle->IsSameDocument());
+  }
+
+  void PrimaryPageChanged(content::Page& page) override {
+    HandleUrlChange(page.GetMainDocument().GetLastCommittedURL(), false);
+  }
+
+  void TitleWasSet(content::NavigationEntry* entry) override {
+    ProbePagePreviewImage();
+    if (!has_seo_thumbnail_) {
+      SchedulePageSnapshot();
+    }
   }
 
   void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override {
@@ -667,7 +795,7 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
       committed_url_ = url;
     }
     main_frame->ExecuteJavaScriptInIsolatedWorld(
-        kExtractPreviewImageScript,
+        BuildExtractPreviewImageScript(stale_seo_url_),
         base::BindOnce(&AppTabThumbnailTracker::OnPreviewUrlExtracted,
                        weak_ptr_factory_.GetWeakPtr(),
                        navigation_epoch_),
@@ -774,11 +902,12 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
       return;
     }
     int crop_w = view_size.width();
-    int max_crop_h =
-        std::max(1, crop_w * kSnapshotAspectHeight / kSnapshotAspectWidth);
-    int crop_h = std::min(view_size.height(), max_crop_h);
-    int out_w = std::min(crop_w, kMaxStoredThumbWidth);
-    int out_h = std::max(1, crop_h * out_w / std::max(1, crop_w));
+    int crop_h = view_size.height();
+    double scale_w = static_cast<double>(kMaxStoredThumbWidth) / crop_w;
+    double scale_h = static_cast<double>(kMaxStoredThumbHeight) / crop_h;
+    double scale = std::min({1.0, scale_w, scale_h});
+    int out_w = std::max(1, static_cast<int>(crop_w * scale + 0.5));
+    int out_h = std::max(1, static_cast<int>(crop_h * scale + 0.5));
 
     scoped_refptr<base::SequencedTaskRunner> runner = task_runner_;
     base::WeakPtr<AppTabThumbnailTracker> weak_self =
@@ -860,8 +989,10 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   scoped_refptr<base::SequencedTaskRunner> task_runner_;
   std::unique_ptr<ThumbnailImage::Subscription> thumbnail_subscription_;
   base::OneShotTimer snapshot_timer_;
+  base::OneShotTimer spa_reprobe_timer_;
   GURL committed_url_;
   GURL downloaded_seo_url_;
+  GURL stale_seo_url_;
   uint64_t navigation_epoch_ = 1;
   uint64_t revision_ = 0;
   bool has_seo_thumbnail_ = false;
