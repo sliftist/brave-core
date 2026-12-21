@@ -1,0 +1,20 @@
+diff --git a/ui/ozone/platform/wayland/common/wayland_object.cc b/ui/ozone/platform/wayland/common/wayland_object.cc
+index 390c605ab877bb01f76052ba368b8f7348a634fd..b4e33ed17096657e108be807cc55555c4ffa714d 100644
+--- a/ui/ozone/platform/wayland/common/wayland_object.cc
++++ b/ui/ozone/platform/wayland/common/wayland_object.cc
+@@ -42,6 +42,7 @@
+ #include <xdg-shell-client-protocol.h>
+ #include <xdg-toplevel-drag-v1-client-protocol.h>
+ #include <xdg-toplevel-icon-v1-client-protocol.h>
++#include <xdg-toplevel-tag-v1-client-protocol.h>
+ #include <xx-session-management-v1-client-protocol.h>
+ 
+ #include "base/logging.h"
+@@ -208,6 +209,7 @@ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xdg_toplevel_drag_manager_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xdg_toplevel_drag_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xdg_toplevel_icon_manager_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xdg_toplevel_icon_v1)
++IMPLEMENT_WAYLAND_OBJECT_TRAITS(xdg_toplevel_tag_manager_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xdg_wm_base)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xx_session_manager_v1)
+ IMPLEMENT_WAYLAND_OBJECT_TRAITS(xx_session_v1)

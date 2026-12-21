@@ -1,0 +1,13 @@
+diff --git a/ui/ozone/platform/wayland/host/xdg_toplevel.h b/ui/ozone/platform/wayland/host/xdg_toplevel.h
+index 9dbbbd96f0a13d213c55aa112ea5d77e3910b312..aad50a3a453f26d2db87fafe2173ba58f6a45771 100644
+--- a/ui/ozone/platform/wayland/host/xdg_toplevel.h
++++ b/ui/ozone/platform/wayland/host/xdg_toplevel.h
+@@ -53,6 +53,8 @@ class XdgToplevel {
+   void SetMinSize(int32_t width, int32_t height);
+   void SetMaxSize(int32_t width, int32_t height);
+   void SetAppId(const std::string& app_id);
++
++  void SetTag(const std::string& tag);
+   void ShowWindowMenu(WaylandConnection* connection, const gfx::Point& point);
+   void SetDecoration(DecorationMode decoration);
+   void SetSystemModal(bool modal);

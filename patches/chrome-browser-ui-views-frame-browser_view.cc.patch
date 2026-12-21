@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index bac0151e6196b9606e0fd5ddd58e67f81aea6662..aa28ca67aa658e3951046205fcc175e51e899024 100644
+index bac0151e6196b9606e0fd5ddd58e67f81aea6662..742d7563a74b323986997ca4196c1988a7c78022 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -778,6 +778,9 @@ class BrowserView::ExclusiveAccessContextImpl
@@ -40,7 +40,17 @@ index bac0151e6196b9606e0fd5ddd58e67f81aea6662..aa28ca67aa658e3951046205fcc175e5
  
    // This frames some/all of the top container plus infobars, contents, and
    // contents-height side panel when the toolbar-height side panel is visible.
-@@ -2062,6 +2065,16 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
+@@ -1456,7 +1459,8 @@ bool BrowserView::ShouldDrawTabStrip() const {
+   // Return false if this window does not normally display a tabstrip or if the
+   // tabstrip is currently hidden, e.g. because we're in fullscreen.
+   if (!WindowFeatureController::From(browser_)->SupportsWindowFeature(
+-          WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
++          WindowFeatureController::WindowFeature::kFeatureTabStrip) ||
++      WindowPerTabController::AppliesTo(browser_)) {
+     return false;
+   }
+ 
+@@ -2062,6 +2066,16 @@ void BrowserView::OnActiveTabChanged(content::WebContents* old_contents,
  #else
    will_restore_focus &= GetWidget()->IsActive();
  #endif
@@ -57,7 +67,7 @@ index bac0151e6196b9606e0fd5ddd58e67f81aea6662..aa28ca67aa658e3951046205fcc175e5
    // Update various elements that are interested in knowing the current
    // WebContents.
  
-@@ -5464,7 +5477,7 @@ bool BrowserView::MaybeShowBookmarkBar(WebContents* contents) {
+@@ -5464,7 +5478,7 @@ bool BrowserView::MaybeShowBookmarkBar(WebContents* contents) {
    }
  
    if (!bookmark_bar_view_) {

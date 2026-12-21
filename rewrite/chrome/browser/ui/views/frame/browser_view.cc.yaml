@@ -76,3 +76,19 @@ substitutions:
     regex:
       pattern: 'std::make_unique<BookmarkBarView>('
       replace: 'std::make_unique<BraveBookmarkBarView>('
+
+  - description: 'Never draw the tab strip of a window that holds one tab.'
+    regex:
+      pattern: |-
+        WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
+            return false;
+          }
+
+          // Return false if the tabstrip has not yet been created
+      replace: |-
+        WindowFeatureController::WindowFeature::kFeatureTabStrip) ||
+              WindowPerTabController::AppliesTo(browser_)) {
+            return false;
+          }
+
+          // Return false if the tabstrip has not yet been created

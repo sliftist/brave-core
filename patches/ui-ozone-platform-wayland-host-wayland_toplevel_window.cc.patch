@@ -1,0 +1,20 @@
+diff --git a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
+index 6354bde05a5d3feb009a25b00faa8b9989a7100a..c9005b84725c3b22535a3fff746d437cb0f1867d 100644
+--- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
++++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
+@@ -55,6 +55,7 @@ bool ShouldSetBounds(PlatformWindowState state) {
+ }  // namespace
+ 
+ constexpr int kVisibleOnAllWorkspaces = -1;
++constexpr char kOpenedInBackgroundTag[] = "opened-in-background";
+ 
+ WaylandToplevelWindow::WaylandToplevelWindow(PlatformWindowDelegate* delegate,
+                                              WaylandConnection* connection)
+@@ -166,6 +167,7 @@ void WaylandToplevelWindow::Show(bool inactive) {
+   UpdateWindowScale(false);
+ 
+   if (inactive) {
++    xdg_toplevel_->SetTag(kOpenedInBackgroundTag);
+     Deactivate();
+   } else {
+     Activate();

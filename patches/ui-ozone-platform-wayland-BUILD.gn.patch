@@ -1,0 +1,21 @@
+diff --git a/ui/ozone/platform/wayland/BUILD.gn b/ui/ozone/platform/wayland/BUILD.gn
+index 1872235b7d02972553b3c62367468c2019a390a1..d3613fdb453f3a94bbc337af76f8ac7e58a6bf5a 100644
+--- a/ui/ozone/platform/wayland/BUILD.gn
++++ b/ui/ozone/platform/wayland/BUILD.gn
+@@ -73,6 +73,8 @@ source_set("wayland") {
+     "host/span_style.h",
+     "host/toplevel_icon_manager.cc",
+     "host/toplevel_icon_manager.h",
++    "//brave/ui/ozone/platform/wayland/host/toplevel_tag_manager.cc",
++    "//brave/ui/ozone/platform/wayland/host/toplevel_tag_manager.h",
+     "host/wayland_async_cursor.cc",
+     "host/wayland_async_cursor.h",
+     "host/wayland_bubble.cc",
+@@ -287,6 +289,7 @@ source_set("wayland") {
+     "//third_party/wayland-protocols:xdg_shell_protocol",
+     "//third_party/wayland-protocols:xdg_toplevel_drag_protocol",
+     "//third_party/wayland-protocols:xdg_toplevel_icon_protocol",
++    "//third_party/wayland-protocols:xdg_toplevel_tag_protocol",
+     "//third_party/wayland-protocols:xx_session_management_protocol",
+     "//ui/base",
+     "//ui/base:buildflags",

@@ -1,0 +1,21 @@
+diff --git a/ui/ozone/platform/wayland/host/wayland_connection.cc b/ui/ozone/platform/wayland/host/wayland_connection.cc
+index c9efd828a46dd194eb6a62b993ad49b348273a30..fec7784e6665cae1a8019fbcf6295e1516be564e 100644
+--- a/ui/ozone/platform/wayland/host/wayland_connection.cc
++++ b/ui/ozone/platform/wayland/host/wayland_connection.cc
+@@ -39,6 +39,7 @@
+ #include "ui/ozone/platform/wayland/host/proxy/wayland_proxy_impl.h"
+ #include "ui/ozone/platform/wayland/host/single_pixel_buffer.h"
+ #include "ui/ozone/platform/wayland/host/toplevel_icon_manager.h"
++#include "brave/ui/ozone/platform/wayland/host/toplevel_tag_manager.h"
+ #include "ui/ozone/platform/wayland/host/wayland_buffer_factory.h"
+ #include "ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h"
+ #include "ui/ozone/platform/wayland/host/wayland_clipboard.h"
+@@ -168,6 +169,8 @@ bool WaylandConnection::Initialize(bool use_threaded_polling) {
+                               &SinglePixelBuffer::Instantiate);
+   RegisterGlobalObjectFactory(ToplevelIconManager::kInterfaceName,
+                               &ToplevelIconManager::Instantiate);
++  RegisterGlobalObjectFactory(ToplevelTagManager::kInterfaceName,
++                              &ToplevelTagManager::Instantiate);
+   RegisterGlobalObjectFactory(WaylandCursorShape::kInterfaceName,
+                               &WaylandCursorShape::Instantiate);
+   RegisterGlobalObjectFactory(WaylandDataDeviceManager::kInterfaceName,

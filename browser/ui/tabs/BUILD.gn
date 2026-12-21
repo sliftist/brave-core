@@ -61,6 +61,7 @@ source_set("tabs_public") {
     sources += [
       "public/before_unload_ignore_controller.h",
       "public/closing_last_tab_controller.h",
+      "public/window_per_tab_controller.h",
     ]
     public_deps += [ "//chrome/browser/ui/tabs:tab_strip_model_observer" ]
   }
@@ -76,6 +77,7 @@ if (!is_android) {
       "closing_last_tab_controller.cc",
       "shared_pinned_tab_utils.cc",
       "vertical_tab_controller.cc",
+      "window_per_tab_controller.cc",
     ]
 
     deps = [
@@ -111,6 +113,7 @@ if (!is_android) {
       "//chrome/browser/ui:ui_features",
       "//chrome/browser/ui:unload_controller",
       "//chrome/browser/ui/browser_window",
+      "//chrome/browser/ui/browser_window:create_browser_window",
       "//chrome/browser/ui/page_action",
       "//chrome/browser/ui/side_panel:side_panel_views_dependent",
       "//chrome/browser/ui/tabs",

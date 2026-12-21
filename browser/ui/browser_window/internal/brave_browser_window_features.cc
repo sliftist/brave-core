@@ -16,6 +16,7 @@
 #include "brave/browser/ui/sidebar/sidebar_utils.h"
 #include "brave/browser/ui/tabs/public/before_unload_ignore_controller.h"
 #include "brave/browser/ui/tabs/public/closing_last_tab_controller.h"
+#include "brave/browser/ui/tabs/public/window_per_tab_controller.h"
 #include "brave/browser/ui/tabs/tree_tab_session_manager.h"
 #include "brave/browser/ui/views/frame/brave_non_client_hit_test_helper.h"
 #include "brave/browser/ui/views/page_info/brave_shields_ui_contents_cache.h"
@@ -103,6 +104,10 @@ void BraveBrowserWindowFeatures::Init() {
   closing_last_tab_controller_ =
       GetUserDataFactory().CreateInstance<ClosingLastTabController>(*browser_,
                                                                     *browser_);
+
+  window_per_tab_controller_ =
+      GetUserDataFactory().CreateInstance<WindowPerTabController>(*browser_,
+                                                                  *browser_);
 
   before_unload_ignore_controller_ =
       GetUserDataFactory().CreateInstance<BeforeUnloadIgnoreController>(

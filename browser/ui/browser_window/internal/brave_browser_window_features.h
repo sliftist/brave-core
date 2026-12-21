@@ -24,6 +24,7 @@ class BraveVPNController;
 class BrowserView;
 class BrowserWindowInterface;
 class ClosingLastTabController;
+class WindowPerTabController;
 class PlaylistSidePanelCoordinator;
 class TreeTabSessionManager;
 class WindowClosingConfirmController;
@@ -109,6 +110,8 @@ class BraveBrowserWindowFeatures {
       window_closing_confirm_controller_;
 
   std::unique_ptr<ClosingLastTabController> closing_last_tab_controller_;
+
+  std::unique_ptr<WindowPerTabController> window_per_tab_controller_;
 
   std::unique_ptr<BeforeUnloadIgnoreController>
       before_unload_ignore_controller_;

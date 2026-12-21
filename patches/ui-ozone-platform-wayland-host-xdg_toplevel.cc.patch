@@ -1,0 +1,26 @@
+diff --git a/ui/ozone/platform/wayland/host/xdg_toplevel.cc b/ui/ozone/platform/wayland/host/xdg_toplevel.cc
+index 003beaee5871a531d80d0746746082e98211e064..dcf5626a77dc118bf65405e46fc29a9b21ae900a 100644
+--- a/ui/ozone/platform/wayland/host/xdg_toplevel.cc
++++ b/ui/ozone/platform/wayland/host/xdg_toplevel.cc
+@@ -7,6 +7,7 @@
+ #include <xdg-decoration-unstable-v1-client-protocol.h>
+ #include <xdg-shell-client-protocol.h>
+ #include <xdg-toplevel-icon-v1-client-protocol.h>
++#include <xdg-toplevel-tag-v1-client-protocol.h>
+ 
+ #include <algorithm>
+ #include <optional>
+@@ -206,6 +207,13 @@ void XdgToplevel::SetAppId(const std::string& app_id) {
+   xdg_toplevel_set_app_id(xdg_toplevel_.get(), app_id.c_str());
+ }
+ 
++void XdgToplevel::SetTag(const std::string& tag) {
++  if (auto* manager = connection()->toplevel_tag_manager_v1()) {
++    xdg_toplevel_tag_manager_v1_set_toplevel_tag(manager, xdg_toplevel_.get(),
++                                                 tag.c_str());
++  }
++}
++
+ void XdgToplevel::ShowWindowMenu(WaylandConnection* connection,
+                                  const gfx::Point& point) {
+   CHECK(xdg_toplevel_, base::NotFatalUntil::M163);
