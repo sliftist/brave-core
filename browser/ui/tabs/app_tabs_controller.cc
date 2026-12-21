@@ -98,9 +98,46 @@ constexpr int kSpaReprobeDelayMs = 500;
 constexpr int kSpaReprobeMaxAttempts = 2;
 constexpr uint64_t kResourceQuantizeBytes = 16ULL * 1024ULL * 1024ULL;
 constexpr int kMinVramPollIntervalSeconds = 5;
+constexpr std::string_view kWwwHostPrefix = "www.";
+constexpr std::string_view kLocalhostHost = "localhost";
+constexpr std::string_view kFileDomainLabel = "file";
 
 uint64_t QuantizeResourceBytes(uint64_t bytes) {
   return (bytes / kResourceQuantizeBytes) * kResourceQuantizeBytes;
+}
+
+std::string ExtractTabDomain(content::WebContents* contents) {
+  if (!contents) {
+    return std::string();
+  }
+  GURL url = contents->GetLastCommittedURL();
+  if (url.is_empty()) {
+    url = contents->GetVisibleURL();
+  }
+  if (!url.is_valid()) {
+    return std::string();
+  }
+  if (url.SchemeIsHTTPOrHTTPS()) {
+    std::string host = base::ToLowerASCII(url.host());
+    if (host.size() > kWwwHostPrefix.size() &&
+        base::StartsWith(host, kWwwHostPrefix)) {
+      host.erase(0, kWwwHostPrefix.size());
+    }
+    if (url.has_port() &&
+        (host == kLocalhostHost || url.HostIsIPAddress())) {
+      host.push_back(':');
+      host.append(url.port());
+    }
+    return host;
+  }
+  if (url.SchemeIsFile()) {
+    return std::string(kFileDomainLabel);
+  }
+  if (!url.host().empty()) {
+    return base::ToLowerASCII(url.scheme()) + "://" +
+           base::ToLowerASCII(url.host());
+  }
+  return std::string();
 }
 
 std::u16string BuildExtractPreviewImageScript(const GURL& stale_url) {
@@ -499,6 +536,7 @@ class AppTabsService {
       int32_t raw_handle = 0;
       std::string id;
       std::string title;
+      std::string domain;
       bool is_active = false;
       base::ProcessId main_pid = 0;
       std::set<base::ProcessId> pids;
@@ -550,6 +588,7 @@ class AppTabsService {
           collected_win.active_tab_id = entry.id;
         }
         if (content::WebContents* contents = tab->GetContents()) {
+          entry.domain = ExtractTabDomain(contents);
           if (content::RenderFrameHost* main_rfh =
                   contents->GetPrimaryMainFrame()) {
             if (main_rfh->IsRenderFrameLive() && main_rfh->GetProcess()) {
@@ -602,6 +641,9 @@ class AppTabsService {
         base::DictValue tab_dict;
         tab_dict.Set("id", std::move(entry.id));
         tab_dict.Set("title", std::move(entry.title));
+        if (!entry.domain.empty()) {
+          tab_dict.Set("domain", std::move(entry.domain));
+        }
         AppTabsController::TabThumbnailInfo thumb =
             controller->GetTabThumbnail(entry.raw_handle);
         if (!thumb.path.empty() && thumb.revision > 0) {
