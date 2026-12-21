@@ -1,5 +1,5 @@
 diff --git a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
-index 580fe44da3d462d6a5731f7c0e4d3da612dcc94d..1d9aec1b12a2c30b1de77398963f01dc47c202f0 100644
+index 580fe44da3d462d6a5731f7c0e4d3da612dcc94d..4e4cc79569affc71bf1572e98b6502282ca479ea 100644
 --- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
 +++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
 @@ -140,6 +140,7 @@ class WaylandToplevelWindow : public WaylandWindow,
@@ -10,7 +10,16 @@ index 580fe44da3d462d6a5731f7c0e4d3da612dcc94d..1d9aec1b12a2c30b1de77398963f01dc
  
    // WorkspaceExtension:
    std::string GetWorkspace() const override;
-@@ -346,6 +347,7 @@ class WaylandToplevelWindow : public WaylandWindow,
+@@ -298,6 +299,8 @@ class WaylandToplevelWindow : public WaylandWindow,
+   bool is_active_ = false;
+   bool is_xdg_active_ = false;
+   bool is_suspended_ = false;
++  PlatformWindowOcclusionState occlusion_state_ =
++      PlatformWindowOcclusionState::kUnknown;
+ 
+   // Set while Hide() hides children; rejects bubble activation meanwhile.
+   bool hiding_ = false;
+@@ -346,6 +349,7 @@ class WaylandToplevelWindow : public WaylandWindow,
    std::unique_ptr<OrgKdeKwinAppmenu> appmenu_;
    std::string appmenu_service_name_;
    std::string appmenu_object_path_;

@@ -1,5 +1,5 @@
 diff --git a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
-index 6354bde05a5d3feb009a25b00faa8b9989a7100a..7d3c373d02804865db8ae760acf2654b79bdf4c7 100644
+index 6354bde05a5d3feb009a25b00faa8b9989a7100a..490212b20905923afbb3f6626ed5253b078177fc 100644
 --- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
 +++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
 @@ -55,6 +55,7 @@ bool ShouldSetBounds(PlatformWindowState state) {
@@ -24,7 +24,30 @@ index 6354bde05a5d3feb009a25b00faa8b9989a7100a..7d3c373d02804865db8ae760acf2654b
      Deactivate();
    } else {
      Activate();
-@@ -991,6 +998,14 @@ void WaylandToplevelWindow::UnsetAppmenu() {
+@@ -222,6 +229,8 @@ void WaylandToplevelWindow::Hide() {
+   // makes sense only if the xdg_toplevel object is going to be reused, which is
+   // not the case here.
+   xdg_toplevel_.reset();
++  is_suspended_ = false;
++  occlusion_state_ = PlatformWindowOcclusionState::kUnknown;
+   minimize_sync_callback_.reset();
+   fullscreen_sync_callback_.reset();
+   last_sent_geometry_size_dip_ = gfx::Size();
+@@ -784,6 +793,13 @@ void WaylandToplevelWindow::HandleToplevelConfigureWithOrigin(
+   if (prev_suspended != is_suspended_) {
+     frame_manager()->OnWindowSuspensionChanged();
+   }
++  PlatformWindowOcclusionState next_occlusion =
++      is_suspended_ ? PlatformWindowOcclusionState::kOccluded
++                    : PlatformWindowOcclusionState::kVisible;
++  if (occlusion_state_ != next_occlusion) {
++    occlusion_state_ = next_occlusion;
++    delegate()->OnOcclusionStateChanged(next_occlusion);
++  }
+ }
+ 
+ void WaylandToplevelWindow::SetOrigin(const gfx::Point& origin) {
+@@ -991,6 +1007,14 @@ void WaylandToplevelWindow::UnsetAppmenu() {
    appmenu_object_path_.clear();
  }
  

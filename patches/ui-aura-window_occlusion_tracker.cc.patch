@@ -1,0 +1,13 @@
+diff --git a/ui/aura/window_occlusion_tracker.cc b/ui/aura/window_occlusion_tracker.cc
+index 7f480b7f8fba50b4a8329d0472b28805d834ddc1..6e8c1fb21926be781381950305a9fb854c61f5fc 100644
+--- a/ui/aura/window_occlusion_tracker.cc
++++ b/ui/aura/window_occlusion_tracker.cc
+@@ -821,6 +821,8 @@ void WindowOcclusionTracker::TrackedWindowAddedToRoot(Window* window) {
+       CHECK_EQ(root_window_state.num_tracked_windows, 1,
+                base::NotFatalUntil::M163);
+     }
++    root_window_state.occlusion_state = host->GetNativeWindowOcclusionState();
++    root_window_state.occluded_region = host->GetNativeOccludedRegion();
+     AddObserverToWindowAndDescendants(root_window);
+     window_tree_host_observations_.AddObservation(host);
+     if (!NativeWindowOcclusionTracker::
