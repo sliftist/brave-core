@@ -40,8 +40,6 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
-#include "chrome/browser/ui/thumbnails/thumbnail_image.h"
-#include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
@@ -97,66 +95,12 @@ constexpr int kMaxStoredThumbHeight = 280;
 constexpr int kThumbnailJpegQuality = 82;
 constexpr int kPageSnapshotDelayMs = 550;
 constexpr int kSpaReprobeDelayMs = 500;
-constexpr char kProcDirPrefix[] = "/proc/";
-constexpr char kProcStatusSuffix[] = "/status";
-constexpr char kRssAnonPrefix[] = "RssAnon:";
-constexpr uint64_t kBytesPerKiB = 1024ULL;
-constexpr uint64_t kResourceQuantizeBytes = 4ULL * 1024ULL * 1024ULL;
-constexpr int kResourcePollIntervalSeconds = 3;
+constexpr int kSpaReprobeMaxAttempts = 2;
+constexpr uint64_t kResourceQuantizeBytes = 16ULL * 1024ULL * 1024ULL;
+constexpr int kMinVramPollIntervalSeconds = 5;
 
 uint64_t QuantizeResourceBytes(uint64_t bytes) {
   return (bytes / kResourceQuantizeBytes) * kResourceQuantizeBytes;
-}
-
-uint64_t ReadProcessRssAnonBytes(base::ProcessId pid) {
-  if (pid <= 0) {
-    return 0;
-  }
-  std::string path =
-      std::string(kProcDirPrefix) + base::NumberToString(pid) + kProcStatusSuffix;
-  base::ScopedFD fd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
-  if (!fd.is_valid()) {
-    return 0;
-  }
-  std::string contents;
-  char buffer[kReadBufferBytes];
-  while (true) {
-    ssize_t count = read(fd.get(), buffer, sizeof(buffer));
-    if (count < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return 0;
-    }
-    if (count == 0) {
-      break;
-    }
-    contents.append(buffer, static_cast<size_t>(count));
-  }
-  std::string_view remaining(contents);
-  while (!remaining.empty()) {
-    size_t eol = remaining.find('\n');
-    std::string_view line =
-        eol == std::string_view::npos ? remaining : remaining.substr(0, eol);
-    if (eol == std::string_view::npos) {
-      remaining = std::string_view();
-    } else {
-      remaining.remove_prefix(eol + 1);
-    }
-    if (base::StartsWith(line, kRssAnonPrefix)) {
-      line.remove_prefix(std::string_view(kRssAnonPrefix).size());
-      line = base::TrimWhitespaceASCII(line, base::TRIM_ALL);
-      size_t space = line.find(' ');
-      std::string_view kb_str =
-          space == std::string_view::npos ? line : line.substr(0, space);
-      uint64_t kb = 0;
-      if (base::StringToUint64(kb_str, &kb)) {
-        return kb * kBytesPerKiB;
-      }
-      return 0;
-    }
-  }
-  return 0;
 }
 
 std::u16string BuildExtractPreviewImageScript(const GURL& stale_url) {
@@ -398,7 +342,7 @@ SkBitmap ScaleDownBitmapIfNeeded(const SkBitmap& bitmap) {
   int target_w = std::max(1, static_cast<int>(width * scale + 0.5));
   int target_h = std::max(1, static_cast<int>(height * scale + 0.5));
   return skia::ImageOperations::Resize(
-      bitmap, skia::ImageOperations::RESIZE_BETTER, target_w, target_h);
+      bitmap, skia::ImageOperations::RESIZE_GOOD, target_w, target_h);
 }
 
 class AppTabsService {
@@ -491,24 +435,12 @@ class AppTabsService {
 
     initialized_ = true;
     last_written_.clear();
-    if (base::SequencedTaskRunner::HasCurrentDefault()) {
-      resource_timer_.Start(
-          FROM_HERE,
-          base::Seconds(kResourcePollIntervalSeconds),
-          base::BindRepeating(&AppTabsService::PollResources,
-                              base::Unretained(this)));
-      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE,
-          base::BindOnce(&AppTabsService::PollResources,
-                         weak_ptr_factory_.GetWeakPtr()));
-    }
   }
 
   void TearDownDirectory() {
-    resource_timer_.Stop();
     gpu_poll_in_flight_ = false;
+    last_vram_poll_ = base::TimeTicks();
     gpu_stats_ = {};
-    rss_anon_by_pid_.clear();
     weak_ptr_factory_.InvalidateWeakPtrs();
     ctl_watcher_.reset();
     ctl_fd_.reset();
@@ -529,69 +461,28 @@ class AppTabsService {
     initialized_ = false;
   }
 
-  void PollResources() {
-    if (!initialized_ || controllers_.empty()) {
+  void RequestVramPoll() {
+    if (!initialized_ || controllers_.empty() ||
+        !content::GpuDataManager::Initialized() || gpu_poll_in_flight_) {
       return;
     }
-    if (content::GpuDataManager::Initialized()) {
-      if (gpu_poll_in_flight_) {
-        return;
-      }
-      gpu_poll_in_flight_ = true;
-      content::GpuDataManager::GetInstance()
-          ->RequestVideoMemoryUsageStatsUpdate(
-              base::BindOnce(&AppTabsService::OnVideoMemoryStats,
-                             weak_ptr_factory_.GetWeakPtr()));
+    base::TimeTicks now = base::TimeTicks::Now();
+    if (!last_vram_poll_.is_null() &&
+        now - last_vram_poll_ < base::Seconds(kMinVramPollIntervalSeconds)) {
       return;
     }
-    RefreshProcessRam();
-    SchedulePublish();
+    last_vram_poll_ = now;
+    gpu_poll_in_flight_ = true;
+    content::GpuDataManager::GetInstance()
+        ->RequestVideoMemoryUsageStatsUpdate(
+            base::BindOnce(&AppTabsService::OnVideoMemoryStats,
+                           weak_ptr_factory_.GetWeakPtr()));
   }
 
   void OnVideoMemoryStats(const gpu::VideoMemoryUsageStats& stats) {
     gpu_poll_in_flight_ = false;
     gpu_stats_ = stats;
-    RefreshProcessRam();
     SchedulePublish();
-  }
-
-  void RefreshProcessRam() {
-    std::set<base::ProcessId> pids;
-    for (AppTabsController* controller : controllers_) {
-      BrowserWindowInterface& browser = controller->browser();
-      if (browser.IsDeleteScheduled() ||
-          browser.GetProfile()->ShutdownStarted()) {
-        continue;
-      }
-      TabStripModel* model = browser.GetTabStripModel();
-      if (!model) {
-        continue;
-      }
-      for (int i = 0; i < model->count(); ++i) {
-        tabs::TabInterface* tab = model->GetTabAtIndex(i);
-        if (!tab ||
-            sidebar::IsWebPanelTab(base::to_address(&browser),
-                                   tab->GetContents())) {
-          continue;
-        }
-        if (content::WebContents* contents = tab->GetContents()) {
-          contents->ForEachRenderFrameHost([&](content::RenderFrameHost* rfh) {
-            if (!rfh || !rfh->IsRenderFrameLive() || !rfh->GetProcess()) {
-              return;
-            }
-            const base::Process& proc = rfh->GetProcess()->GetProcess();
-            if (proc.IsValid() && proc.Pid() > 0) {
-              pids.insert(proc.Pid());
-            }
-          });
-        }
-      }
-    }
-    std::map<base::ProcessId, uint64_t> updated;
-    for (base::ProcessId pid : pids) {
-      updated[pid] = ReadProcessRssAnonBytes(pid);
-    }
-    rss_anon_by_pid_ = std::move(updated);
   }
 
   void PublishScheduled() {
@@ -683,9 +574,6 @@ class AppTabsService {
         }
         for (base::ProcessId pid : entry.pids) {
           ++pid_share_counts[pid];
-          if (!rss_anon_by_pid_.contains(pid)) {
-            rss_anon_by_pid_[pid] = ReadProcessRssAnonBytes(pid);
-          }
         }
         collected_win.tabs.push_back(std::move(entry));
       }
@@ -701,17 +589,12 @@ class AppTabsService {
       base::ListValue tabs_list;
       for (CollectedTab& entry : collected_win.tabs) {
         uint64_t vram_bytes = 0;
-        uint64_t ram_bytes = 0;
         for (base::ProcessId pid : entry.pids) {
           size_t shares = std::max<size_t>(1, pid_share_counts[pid]);
           auto gpu_it = gpu_stats_.process_map.find(pid);
           if (gpu_it != gpu_stats_.process_map.end() &&
               !gpu_it->second.has_duplicates) {
             vram_bytes += gpu_it->second.video_memory / shares;
-          }
-          auto ram_it = rss_anon_by_pid_.find(pid);
-          if (ram_it != rss_anon_by_pid_.end()) {
-            ram_bytes += ram_it->second / shares;
           }
         }
         uint64_t net_bytes = controller->GetTabNetworkBytes(entry.raw_handle);
@@ -731,8 +614,6 @@ class AppTabsService {
         base::DictValue resources_dict;
         resources_dict.Set(
             "vram", base::NumberToString(QuantizeResourceBytes(vram_bytes)));
-        resources_dict.Set(
-            "ram", base::NumberToString(QuantizeResourceBytes(ram_bytes)));
         resources_dict.Set(
             "net", base::NumberToString(QuantizeResourceBytes(net_bytes)));
         tab_dict.Set("resources", std::move(resources_dict));
@@ -804,6 +685,11 @@ class AppTabsService {
             ? std::string_view()
             : base::TrimWhitespaceASCII(line.substr(space + 1), base::TRIM_ALL);
 
+    if (action == "poll-vram") {
+      RequestVramPoll();
+      return;
+    }
+
     if (action == "activate" || action == "close") {
       int32_t target_handle = 0;
       if (!base::StringToInt(arg, &target_handle) || target_handle == 0) {
@@ -859,10 +745,9 @@ class AppTabsService {
   std::string pending_input_;
   std::string last_written_;
   std::vector<AppTabsController*> controllers_;
-  base::RepeatingTimer resource_timer_;
   bool gpu_poll_in_flight_ = false;
+  base::TimeTicks last_vram_poll_;
   gpu::VideoMemoryUsageStats gpu_stats_;
-  std::map<base::ProcessId, uint64_t> rss_anon_by_pid_;
   base::WeakPtrFactory<AppTabsService> weak_ptr_factory_{this};
 };
 
@@ -871,8 +756,7 @@ class AppTabsService {
 class AppTabThumbnailTracker : public content::WebContentsObserver {
  public:
   explicit AppTabThumbnailTracker(tabs::TabInterface* tab)
-      : tab_handle_(tab->GetHandle().raw_value()),
-        thumb_path_(AppTabsService::GetInstance().ThumbnailPathForTab(
+      : thumb_path_(AppTabsService::GetInstance().ThumbnailPathForTab(
             tab->GetHandle().raw_value())),
         task_runner_(base::SequencedTaskRunner::HasCurrentDefault()
                          ? base::SequencedTaskRunner::GetCurrentDefault()
@@ -884,7 +768,6 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   AppTabThumbnailTracker& operator=(const AppTabThumbnailTracker&) = delete;
 
   ~AppTabThumbnailTracker() override {
-    thumbnail_subscription_.reset();
     if (!thumb_path_.empty()) {
       unlink(thumb_path_.value().c_str());
       base::FilePath temp_path(thumb_path_.value() + kTempFileSuffix);
@@ -899,7 +782,6 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     content::WebContents* contents = tab->GetContents();
     if (contents != web_contents()) {
       Observe(contents);
-      SubscribeToTabThumbnail(tab);
       if (contents && !contents->IsLoading()) {
         ProbePagePreviewImage();
         SchedulePageSnapshot();
@@ -908,7 +790,7 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   }
 
   void OnBecameActive() {
-    if (!has_seo_thumbnail_ && revision_ == 0) {
+    if (!has_seo_thumbnail_ && snapshot_captured_epoch_ != navigation_epoch_) {
       ProbePagePreviewImage();
       SchedulePageSnapshot();
     }
@@ -926,22 +808,6 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   }
 
  private:
-  void SubscribeToTabThumbnail(tabs::TabInterface* tab) {
-    thumbnail_subscription_.reset();
-    ThumbnailTabHelper* helper = ThumbnailTabHelper::From(tab);
-    if (!helper || !helper->thumbnail()) {
-      return;
-    }
-    scoped_refptr<ThumbnailImage> image = helper->thumbnail();
-    thumbnail_subscription_ = image->Subscribe();
-    thumbnail_subscription_->SetCompressedImageCallback(base::BindRepeating(
-        &AppTabThumbnailTracker::OnCompressedTabThumbnail,
-        weak_ptr_factory_.GetWeakPtr()));
-    if (!has_seo_thumbnail_ && revision_ == 0) {
-      image->RequestCompressedThumbnailData();
-    }
-  }
-
   void HandleUrlChange(const GURL& current_url, bool same_document) {
     if (current_url.is_empty() || current_url.EqualsIgnoringRef(committed_url_)) {
       return;
@@ -955,10 +821,10 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     ++navigation_epoch_;
     has_seo_thumbnail_ = false;
     downloaded_seo_url_ = GURL();
+    snapshot_timer_.Stop();
     ProbePagePreviewImage();
-    SchedulePageSnapshot();
     if (same_document) {
-      ScheduleSpaReprobe(navigation_epoch_, 2);
+      ScheduleSpaReprobe(navigation_epoch_, kSpaReprobeMaxAttempts);
     }
   }
 
@@ -966,9 +832,10 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     if (remaining <= 0) {
       return;
     }
+    int step = kSpaReprobeMaxAttempts - remaining + 1;
     spa_reprobe_timer_.Start(
         FROM_HERE,
-        base::Milliseconds(kSpaReprobeDelayMs * (3 - remaining)),
+        base::Milliseconds(kSpaReprobeDelayMs * step),
         base::BindOnce(&AppTabThumbnailTracker::OnSpaSettled,
                        weak_ptr_factory_.GetWeakPtr(),
                        epoch,
@@ -980,7 +847,7 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
       return;
     }
     ProbePagePreviewImage();
-    if (!has_seo_thumbnail_) {
+    if (remaining == 0 && !has_seo_thumbnail_) {
       SchedulePageSnapshot();
     }
     ScheduleSpaReprobe(epoch, remaining);
@@ -999,13 +866,6 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
 
   void PrimaryPageChanged(content::Page& page) override {
     HandleUrlChange(page.GetMainDocument().GetLastCommittedURL(), false);
-  }
-
-  void TitleWasSet(content::NavigationEntry* entry) override {
-    ProbePagePreviewImage();
-    if (!has_seo_thumbnail_) {
-      SchedulePageSnapshot();
-    }
   }
 
   void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override {
@@ -1144,11 +1004,12 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     if (StoreBitmap(*best)) {
       has_seo_thumbnail_ = true;
       downloaded_seo_url_ = image_url;
+      snapshot_timer_.Stop();
     }
   }
 
   void SchedulePageSnapshot() {
-    if (has_seo_thumbnail_) {
+    if (has_seo_thumbnail_ || snapshot_captured_epoch_ == navigation_epoch_) {
       return;
     }
     snapshot_timer_.Start(
@@ -1160,7 +1021,8 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   }
 
   void CapturePageSnapshot(uint64_t epoch) {
-    if (epoch != navigation_epoch_ || has_seo_thumbnail_) {
+    if (epoch != navigation_epoch_ || has_seo_thumbnail_ ||
+        snapshot_captured_epoch_ == epoch) {
       return;
     }
     content::WebContents* contents = web_contents();
@@ -1219,21 +1081,13 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   }
 
   void OnSurfaceBitmap(uint64_t epoch, SkBitmap bitmap) {
-    if (epoch != navigation_epoch_ || has_seo_thumbnail_) {
+    if (epoch != navigation_epoch_ || has_seo_thumbnail_ ||
+        snapshot_captured_epoch_ == epoch) {
       return;
     }
-    StoreBitmap(bitmap);
-  }
-
-  void OnCompressedTabThumbnail(
-      ThumbnailImage::CompressedThumbnailData compressed) {
-    if (has_seo_thumbnail_ || !compressed || compressed->data.empty()) {
-      return;
+    if (StoreBitmap(bitmap)) {
+      snapshot_captured_epoch_ = epoch;
     }
-    std::string_view bytes(
-        reinterpret_cast<const char*>(compressed->data.data()),
-        compressed->data.size());
-    WriteAndPublishBytes(bytes);
   }
 
   bool StoreBitmap(const SkBitmap& bitmap) {
@@ -1258,16 +1112,15 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     return true;
   }
 
-  const int32_t tab_handle_;
   const base::FilePath thumb_path_;
   scoped_refptr<base::SequencedTaskRunner> task_runner_;
-  std::unique_ptr<ThumbnailImage::Subscription> thumbnail_subscription_;
   base::OneShotTimer snapshot_timer_;
   base::OneShotTimer spa_reprobe_timer_;
   GURL committed_url_;
   GURL downloaded_seo_url_;
   GURL stale_seo_url_;
   uint64_t navigation_epoch_ = 1;
+  uint64_t snapshot_captured_epoch_ = 0;
   uint64_t revision_ = 0;
   uint64_t network_bytes_ = 0;
   bool has_seo_thumbnail_ = false;

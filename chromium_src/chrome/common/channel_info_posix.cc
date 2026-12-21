@@ -43,13 +43,14 @@ std::string GetChannelSuffixForExtraFlagsEnvVarName() {
     default:
       return std::string();
   }
-#else   // defined(OFFICIAL_BUILD)
+#else
   const char* const channel_name = getenv("CHROME_VERSION_EXTRA");
-  return channel_name
-             ? base::StrCat(
-                   {"_", base::ToUpperASCII(std::string_view(channel_name))})
-             : std::string();
-#endif  // defined(OFFICIAL_BUILD)
+  if (!channel_name || !*channel_name) {
+    return "_STABLE";
+  }
+  return base::StrCat(
+      {"_", base::ToUpperASCII(std::string_view(channel_name))});
+#endif
 }
 #endif  // BUILDFLAG(IS_LINUX)
 

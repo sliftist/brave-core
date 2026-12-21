@@ -6,6 +6,7 @@
 #include "brave/common/brave_channel_info_posix.h"
 
 #include <cstdlib>
+#include <string_view>
 
 #include "build/build_config.h"
 
@@ -40,7 +41,12 @@ version_info::Channel GetChannelImpl(std::string* modifier_out,
     modifier = "unknown";
   }
 #else
-  data_dir_suffix = "-Development";
+  channel = version_info::Channel::STABLE;
+  modifier = BRAVE_LINUX_CHANNEL_STABLE;
+  const char* env = getenv("CHROME_VERSION_EXTRA");
+  if (!env || std::string_view(env) != LINUX_CHANNEL_STABLE) {
+    data_dir_suffix = "-Development";
+  }
 #endif
 
   if (modifier_out)

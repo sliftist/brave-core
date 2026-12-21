@@ -17,6 +17,10 @@ namespace brave {
 
 namespace {
 
+constexpr std::string_view kPlaceholderServicesKeyMarker = "REPLACEWITHYOUROWN";
+constexpr std::string_view kFallbackGeolocationUrl =
+    "https://api.beacondb.net/v1/geolocate";
+
 bool g_safebrowsing_api_endpoint_for_testing_ = false;
 
 std::string_view GetSafeBrowsingEndpoint() {
@@ -75,7 +79,13 @@ void StaticRedirectHelper(const GURL& request_url, GURL* new_url) {
   }
 
   if (geo_pattern->MatchesURL(request_url)) {
-    *new_url = GURL(BUILDFLAG(GOOGLEAPIS_URL));
+    std::string_view configured_geo_url = BUILDFLAG(GOOGLEAPIS_URL);
+    if (configured_geo_url.find(kPlaceholderServicesKeyMarker) !=
+        std::string_view::npos) {
+      *new_url = GURL(kFallbackGeolocationUrl);
+    } else {
+      *new_url = GURL(configured_geo_url);
+    }
     return;
   }
 

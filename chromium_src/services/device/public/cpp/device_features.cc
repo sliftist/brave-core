@@ -5,6 +5,8 @@
 
 #include "services/device/public/cpp/device_features.h"
 
+#include "build/build_config.h"
+
 #define kLocationProviderManagerParam kLocationProviderManagerParamUnused
 #include <services/device/public/cpp/device_features.cc>
 #undef kLocationProviderManagerParam
@@ -14,7 +16,11 @@ namespace features {
 const base::FeatureParam<device::mojom::LocationProviderManagerMode>
     kLocationProviderManagerParam{
         &kLocationProviderManager, "LocationProviderManagerMode",
+#if BUILDFLAG(IS_LINUX)
+        device::mojom::LocationProviderManagerMode::kNetworkOnly,
+#else
         device::mojom::LocationProviderManagerMode::kPlatformOnly,
+#endif
         &location_provider_manager_mode_options};
 
 }  // namespace features

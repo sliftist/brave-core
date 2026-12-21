@@ -1,5 +1,5 @@
 diff --git a/gpu/command_buffer/service/webgpu_decoder_impl.cc b/gpu/command_buffer/service/webgpu_decoder_impl.cc
-index 6d94a4f2e46c2d6511953deb7ffd3158e7636477..7f7f8735dd1ac9f0edcba04cc4abb3f196e1b4e2 100644
+index 6d94a4f2e46c2d6511953deb7ffd3158e7636477..d137b213255a18a16d9a296c2e20f087a3c122dc 100644
 --- a/gpu/command_buffer/service/webgpu_decoder_impl.cc
 +++ b/gpu/command_buffer/service/webgpu_decoder_impl.cc
 @@ -26,6 +26,7 @@
@@ -22,7 +22,7 @@ index 6d94a4f2e46c2d6511953deb7ffd3158e7636477..7f7f8735dd1ac9f0edcba04cc4abb3f1
      wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst |
      wgpu::BufferUsage::Storage;
  
-+constexpr base::TimeDelta kDawnMemoryUpdateInterval = base::Milliseconds(250);
++constexpr base::TimeDelta kDawnMemoryUpdateInterval = base::Seconds(2);
 +
  // Returns true if GL errors should be checked around a Skia write to
  // `representation`, which may be an upload or a clear. Skia does not report GL
@@ -85,7 +85,7 @@ index 6d94a4f2e46c2d6511953deb7ffd3158e7636477..7f7f8735dd1ac9f0edcba04cc4abb3f1
        shared_image_representation_factory_(
            std::make_unique<SharedImageRepresentationFactory>(
                shared_image_manager,
-@@ -1250,11 +1265,46 @@ void WebGPUDecoderImpl::Destroy(bool have_context) {
+@@ -1250,11 +1265,43 @@ void WebGPUDecoderImpl::Destroy(bool have_context) {
    }
  
    known_device_metadata_.clear();
@@ -114,11 +114,8 @@ index 6d94a4f2e46c2d6511953deb7ffd3158e7636477..7f7f8735dd1ac9f0edcba04cc4abb3f1
 +    }
 +    dawn::native::AllocatorMemoryInfo alloc_info =
 +        dawn::native::GetAllocatorMemoryInfo(device.Get());
-+    dawn::native::MemoryUsageInfo est_info =
-+        dawn::native::ComputeEstimatedMemoryUsageInfo(device.Get());
-+    uint64_t allocated =
++    total_bytes +=
 +        alloc_info.totalAllocatedMemory + alloc_info.totalLazyAllocatedMemory;
-+    total_bytes += std::max(allocated, est_info.totalUsage);
 +  }
 +  if (total_bytes == tracked_dawn_bytes_) {
 +    return;
