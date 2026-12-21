@@ -7,7 +7,7 @@
 
 #include "base/check.h"
 #include "base/check_op.h"
-#include "brave/browser/ui/tabs/public/window_per_tab_controller.h"
+#include "brave/browser/ui/tabs/public/app_tabs_controller.h"
 #include "brave/browser/ui/views/bookmarks/brave_bookmark_bar_view.h"
 #include "brave/browser/ui/views/frame/split_view/brave_multi_contents_view.h"
 #include "brave/browser/ui/views/frame/split_view/brave_multi_contents_view_delegate_impl.h"

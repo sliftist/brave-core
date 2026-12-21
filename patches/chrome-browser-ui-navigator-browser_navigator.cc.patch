@@ -1,30 +1,8 @@
 diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
-index 3dd21b8a25d8f5153d21d6cfe3bfbb9968b258f5..a141ed430353c980f66f06595e31de88e8aa825a 100644
+index 3dd21b8a25d8f5153d21d6cfe3bfbb9968b258f5..c17bb22b3a00479393893b1c33171061821c6048 100644
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator.cc
-@@ -20,6 +20,7 @@
- #include "base/task/single_thread_task_runner.h"
- #include "base/time/time.h"
- #include "base/trace_event/trace_event.h"
-+#include "brave/browser/ui/tabs/public/window_per_tab_controller.h"
- #include "build/build_config.h"
- #include "chrome/browser/apps/app_service/web_contents_app_id_utils.h"
- #include "chrome/browser/apps/link_capturing/link_capturing_tab_data.h"
-@@ -176,6 +177,13 @@ BrowserWindowInterface* GetOrCreateBrowser(
-                        profile, user_gesture, should_trigger_session_restore);
- }
- 
-+bool NeedsOwnWindow(const BrowserWindowInterface* browser,
-+                    ui::mojom::WindowOpenDisposition disposition) {
-+  return WindowPerTabController::AppliesTo(browser) &&
-+         disposition != ui::mojom::WindowOpenDisposition::kNewSplitView &&
-+         !browser->GetTabStripModel()->empty();
-+}
-+
- bool IncognitoModeForced(const Profile* profile) {
-   return IncognitoModePrefs::GetAvailability(profile) ==
-          policy::IncognitoModeAvailability::kForced;
-@@ -219,6 +227,7 @@ bool ShouldForceCaptivePortalSigninIntoCurrentTab(
+@@ -219,6 +219,7 @@ bool ShouldForceCaptivePortalSigninIntoCurrentTab(
  // Returns true on success. Otherwise, if changing params leads the browser
  // into an erroneous state, returns false.
  bool AdjustNavigateParamsForURL(NavigateParams* params) {
@@ -32,42 +10,7 @@ index 3dd21b8a25d8f5153d21d6cfe3bfbb9968b258f5..a141ed430353c980f66f06595e31de88
    // Check for some chrome:// pages which we always want to open in a
    // non-incognito window. Note that even though a ChromeOS guest session is
    // technically an incognito window, these URLs are allowed.
-@@ -345,7 +354,8 @@ std::tuple<BrowserWindowInterface*, int> GetBrowserAndTabForDisposition(
-       // If we don't have a a window, or if this window can't open tabs, then
-       // it would load in a random window, potentially opening a second copy.
-       // Instead, make an extra effort to see if there's an already open copy.
--      if (!WindowCanOpenTabs(params)) {
-+      if (!WindowCanOpenTabs(params) ||
-+          NeedsOwnWindow(params.browser, params.disposition)) {
-         std::pair<BrowserWindowInterface*, int> browser_and_index =
-             GetIndexAndBrowserOfMatchingTab(profile, params);
-         if (browser_and_index.first) {
-@@ -358,14 +368,17 @@ std::tuple<BrowserWindowInterface*, int> GetBrowserAndTabForDisposition(
-     case ui::mojom::WindowOpenDisposition::kNewBackgroundTab:
-     case ui::mojom::WindowOpenDisposition::kNewSplitView:
-       // See if we can open the tab in the window this navigator is bound to.
--      if (WindowCanOpenTabs(params)) {
--        return {params.browser, -1};
-+      if (BrowserWindowInterface* host =
-+              WindowCanOpenTabs(params)
-+                  ? params.browser.get()
-+                  : GetOrCreateBrowser(profile, params.user_gesture,
-+                                       should_trigger_session_restore);
-+          !NeedsOwnWindow(host, params.disposition)) {
-+        return {host, -1};
-       }
--
--      // Find a compatible window and re-execute this command in it. Otherwise
--      // re-run with NEW_WINDOW.
--      return {GetOrCreateBrowser(profile, params.user_gesture,
--                                 should_trigger_session_restore),
-+      return {CreateNormalBrowserForNavigation(
-+                  profile, params.user_gesture,
-+                  /*should_trigger_session_restore=*/false),
-               -1};
-     case ui::mojom::WindowOpenDisposition::kNewPictureInPicture: {
-       // The picture in picture window should be part of the opener's web app,
-@@ -583,7 +596,11 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
+@@ -583,7 +584,11 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
    scoped_refptr<content::SiteInstance> initial_site_instance_for_new_contents =
        params.opener ? params.opener->GetSiteInstance()
                      : tab_util::GetSiteInstanceForNewTab(
@@ -80,30 +23,7 @@ index 3dd21b8a25d8f5153d21d6cfe3bfbb9968b258f5..a141ed430353c980f66f06595e31de88
  
    WebContents::CreateParams create_params(
        params.browser->GetProfile(), initial_site_instance_for_new_contents);
-@@ -978,14 +995,20 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
-   ScopedBrowserShower shower(*params, additional_params,
-                              &contents_to_navigate_or_insert);
- 
-+  const bool opens_in_background =
-+      params->disposition == ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
-+
-   // Some dispositions need coercion to base types.
-   NormalizeDisposition(params);
- 
-   // If a new window has been created, it needs to be shown.
--  if (params->window_action == NavigateParams::WindowAction::kNoAction &&
-+  if ((params->window_action == NavigateParams::WindowAction::kNoAction ||
-+       opens_in_background) &&
-       source_browser != params->browser &&
-       params->browser->GetTabStripModel()->empty()) {
--    params->window_action = NavigateParams::WindowAction::kShowWindow;
-+    params->window_action =
-+        opens_in_background ? NavigateParams::WindowAction::kShowWindowInactive
-+                            : NavigateParams::WindowAction::kShowWindow;
-   }
- 
-   // If we create a popup window from a non user-gesture, don't activate it.
-@@ -1013,6 +1036,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+@@ -1013,6 +1018,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
           params->user_gesture)) {
        tab_to_insert->set_opener(
            tabs::TabInterface::MaybeGetFromContents(params->source_contents));
@@ -113,7 +33,7 @@ index 3dd21b8a25d8f5153d21d6cfe3bfbb9968b258f5..a141ed430353c980f66f06595e31de88
      }
    }
  
-@@ -1052,6 +1078,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+@@ -1052,6 +1060,9 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
               params->user_gesture)) {
            tab_to_insert->set_opener(tabs::TabInterface::MaybeGetFromContents(
                params->source_contents));

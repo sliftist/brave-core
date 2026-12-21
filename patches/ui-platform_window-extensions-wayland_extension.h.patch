@@ -1,0 +1,14 @@
+diff --git a/ui/platform_window/extensions/wayland_extension.h b/ui/platform_window/extensions/wayland_extension.h
+index 2fba9cd0d61e21124fd500307a6bede882ab2a54..c06090322ccaffa2813f9d4d9c66dd52e99afe8e 100644
+--- a/ui/platform_window/extensions/wayland_extension.h
++++ b/ui/platform_window/extensions/wayland_extension.h
+@@ -68,6 +68,9 @@ class COMPONENT_EXPORT(PLATFORM_WINDOW) WaylandToplevelExtension {
+   // Unsets the appmenu associated with this toplevel.
+   virtual void UnsetAppmenu() = 0;
+ 
++  virtual void SetToplevelTag(const std::string& tag) {
++  }
++
+  protected:
+   virtual ~WaylandToplevelExtension();
+ 

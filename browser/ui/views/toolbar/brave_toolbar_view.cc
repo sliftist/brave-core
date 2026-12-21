@@ -20,6 +20,7 @@
 #include "brave/app/vector_icons/vector_icons.h"
 #include "brave/browser/ui/sidebar/sidebar_controller.h"
 #include "brave/browser/ui/tabs/brave_tab_prefs.h"
+#include "brave/browser/ui/tabs/public/app_tabs_controller.h"
 #include "brave/browser/ui/tabs/public/vertical_tab_controller.h"
 #include "brave/browser/ui/views/frame/brave_browser_view.h"
 #include "brave/browser/ui/views/frame/brave_non_client_hit_test_helper.h"
@@ -62,10 +63,14 @@
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/window_open_disposition_utils.h"
 #include "ui/events/event.h"
+#include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/bubble/bubble_anchor.h"
 #include "ui/views/layout/flex_layout_types.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/window/frame_view.h"
 #include "ui/views/window/hit_test_utils.h"
+#include "ui/views/window/non_client_view.h"
 
 #if BUILDFLAG(ENABLE_AI_CHAT)
 #include "brave/browser/ai_chat/ai_chat_utils.h"
@@ -384,6 +389,19 @@ void BraveToolbarView::Init() {
           sidebar::SidebarController::From(browser()), profile->GetPrefs()),
       *GetIndexOf(app_menu_button_) - 1);
   SetBraveButtonFlexBehavior(side_panel_);
+
+  if (auto* app_tabs = AppTabsController::From(browser_)) {
+    tab_strip_toggle_ = AddChildViewAt(
+        std::make_unique<ToolbarButton>(base::BindRepeating(
+            &BraveToolbarView::OnTabStripTogglePressed, base::Unretained(this))),
+        *GetIndexOf(app_menu_button_) - 1);
+    SetBraveButtonFlexBehavior(tab_strip_toggle_);
+    tab_strip_visibility_subscription_ =
+        app_tabs->AddTabStripVisibilityCallback(base::BindRepeating(
+            &BraveToolbarView::OnTabStripVisibilityChanged,
+            base::Unretained(this)));
+    UpdateTabStripToggleState();
+  }
 
 #if BUILDFLAG(ENABLE_BRAVE_WALLET)
   wallet_ =
@@ -878,6 +896,42 @@ bool BraveToolbarView::IsFocusModeOverlayActive() const {
   }
   auto* overlay = brave_browser_view->focus_mode_top_overlay();
   return overlay && overlay->active();
+}
+
+void BraveToolbarView::UpdateTabStripToggleState() {
+  if (!tab_strip_toggle_) {
+    return;
+  }
+  const bool hidden = AppTabsController::IsOwnTabStripHidden(browser_);
+  tab_strip_toggle_->SetVectorIcon(hidden
+                                       ? kLeoWindowTabsVerticalCollapsedIcon
+                                       : kLeoWindowTabsVerticalExpandedIcon);
+  const std::u16string label = hidden ? u"Show tab bar" : u"Hide tab bar";
+  tab_strip_toggle_->SetTooltipText(label);
+  tab_strip_toggle_->GetViewAccessibility().SetName(label);
+  tab_strip_toggle_->SetHighlighted(hidden);
+}
+
+void BraveToolbarView::OnTabStripTogglePressed() {
+  if (auto* app_tabs = AppTabsController::From(browser_)) {
+    app_tabs->ToggleOwnTabStrip();
+  }
+}
+
+void BraveToolbarView::OnTabStripVisibilityChanged() {
+  UpdateTabStripToggleState();
+  if (browser_view_) {
+    browser_view_->InvalidateLayout();
+  }
+  if (views::Widget* widget = GetWidget()) {
+    if (views::NonClientView* non_client = widget->non_client_view()) {
+      if (views::FrameView* frame_view = non_client->frame_view()) {
+        frame_view->InvalidateLayout();
+      }
+      non_client->InvalidateLayout();
+    }
+    widget->LayoutRootViewIfNecessary();
+  }
 }
 
 BEGIN_METADATA(BraveToolbarView)

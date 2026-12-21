@@ -77,7 +77,7 @@ substitutions:
       pattern: 'std::make_unique<BookmarkBarView>('
       replace: 'std::make_unique<BraveBookmarkBarView>('
 
-  - description: 'Never draw the tab strip of a window that holds one tab.'
+  - description: 'Hide the tab strip when toggled off in AppTabsController.'
     regex:
       pattern: |-
         WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
@@ -87,7 +87,7 @@ substitutions:
           // Return false if the tabstrip has not yet been created
       replace: |-
         WindowFeatureController::WindowFeature::kFeatureTabStrip) ||
-              WindowPerTabController::AppliesTo(browser_)) {
+              AppTabsController::IsOwnTabStripHidden(browser_)) {
             return false;
           }
 

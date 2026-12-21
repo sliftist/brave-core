@@ -17,6 +17,7 @@
 #include "ui/base/unowned_user_data/user_data_factory.h"
 
 class AIChatSidePanelTabTransferBridge;
+class AppTabsController;
 class BeforeUnloadIgnoreController;
 class BraveNonClientHitTestHelper;
 class BraveShieldsUIContentsCache;
@@ -24,7 +25,6 @@ class BraveVPNController;
 class BrowserView;
 class BrowserWindowInterface;
 class ClosingLastTabController;
-class WindowPerTabController;
 class PlaylistSidePanelCoordinator;
 class TreeTabSessionManager;
 class WindowClosingConfirmController;
@@ -111,7 +111,7 @@ class BraveBrowserWindowFeatures {
 
   std::unique_ptr<ClosingLastTabController> closing_last_tab_controller_;
 
-  std::unique_ptr<WindowPerTabController> window_per_tab_controller_;
+  std::unique_ptr<AppTabsController> app_tabs_controller_;
 
   std::unique_ptr<BeforeUnloadIgnoreController>
       before_unload_ignore_controller_;

@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
-index 29e1385322f7f62545fdc9a5fa6805c6925cba90..647de030f694444292e27597fa4a1644da394559 100644
+index 29e1385322f7f62545fdc9a5fa6805c6925cba90..7ba080eb3d624b446f1b3411d490e01c2542d521 100644
 --- a/chrome/browser/ui/navigator/BUILD.gn
 +++ b/chrome/browser/ui/navigator/BUILD.gn
 @@ -17,6 +17,7 @@ source_set("navigator") {
@@ -10,11 +10,3 @@ index 29e1385322f7f62545fdc9a5fa6805c6925cba90..647de030f694444292e27597fa4a1644
      "//build:android_buildflags",
      "//chrome/browser/ui/tabs:tab_enums",
      "//components/captive_portal/core",
-@@ -87,6 +88,7 @@ source_set("impl") {
-     ]
- 
-     deps += [
-+      "//brave/browser/ui/tabs:tabs_public",
-       "//chrome/browser/apps/app_service",
-       "//chrome/browser/apps/link_capturing",
-       "//chrome/browser/ui:browser_init_state",

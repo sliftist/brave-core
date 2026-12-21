@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
-index bac0151e6196b9606e0fd5ddd58e67f81aea6662..742d7563a74b323986997ca4196c1988a7c78022 100644
+index bac0151e6196b9606e0fd5ddd58e67f81aea6662..552b2797187213abde380c98c8274516f91c4c9d 100644
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
 @@ -778,6 +778,9 @@ class BrowserView::ExclusiveAccessContextImpl
@@ -46,7 +46,7 @@ index bac0151e6196b9606e0fd5ddd58e67f81aea6662..742d7563a74b323986997ca4196c1988
    if (!WindowFeatureController::From(browser_)->SupportsWindowFeature(
 -          WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
 +          WindowFeatureController::WindowFeature::kFeatureTabStrip) ||
-+      WindowPerTabController::AppliesTo(browser_)) {
++      AppTabsController::IsOwnTabStripHidden(browser_)) {
      return false;
    }
  

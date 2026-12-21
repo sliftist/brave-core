@@ -1,12 +1,12 @@
 diff --git a/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc b/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
-index f826f627b27191aae87146f827eeb25ad9ac538a..c2fc2235deff10e8cbf23b30526e090e81b9b3fb 100644
+index f826f627b27191aae87146f827eeb25ad9ac538a..66e89d2d428a7a126b472a3b7527215fdb441e8b 100644
 --- a/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
 +++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
 @@ -8,6 +8,7 @@
  #include <utility>
  
  #include "base/trace_event/trace_event.h"
-+#include "brave/browser/ui/tabs/public/window_per_tab_controller.h"
++#include "brave/browser/ui/tabs/public/app_tabs_controller.h"
  #include "build/build_config.h"
  #include "build/buildflag.h"
  #include "chrome/browser/ui/color/chrome_color_id.h"
@@ -16,7 +16,7 @@ index f826f627b27191aae87146f827eeb25ad9ac538a..c2fc2235deff10e8cbf23b30526e090e
  bool OpaqueBrowserFrameView::ShouldShowCaptionButtons() const {
 -  return GetShowWindowTitleBar();
 +  return GetShowWindowTitleBar() &&
-+         !WindowPerTabController::AppliesTo(GetBrowserView()->browser());
++         !AppTabsController::IsOwnTabStripHidden(GetBrowserView()->browser());
  }
  
  bool OpaqueBrowserFrameView::IsRegularOrGuestSession() const {

@@ -14,11 +14,3 @@ substitutions:
       target: navigator
       list_name: public_deps
       values: //brave/components/containers/buildflags
-
-  - description: 'Depend on the window per tab controller.'
-    regex:
-      pattern: |-
-        "//chrome/browser/apps/app_service",
-      replace: |-
-        "//brave/browser/ui/tabs:tabs_public",
-              "//chrome/browser/apps/app_service",

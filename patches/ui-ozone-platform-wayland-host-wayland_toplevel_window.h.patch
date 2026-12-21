@@ -1,0 +1,20 @@
+diff --git a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
+index 580fe44da3d462d6a5731f7c0e4d3da612dcc94d..1d9aec1b12a2c30b1de77398963f01dc47c202f0 100644
+--- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
++++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
+@@ -140,6 +140,7 @@ class WaylandToplevelWindow : public WaylandWindow,
+   void SetAppmenu(const std::string& service_name,
+                   const std::string& object_path) override;
+   void UnsetAppmenu() override;
++  void SetToplevelTag(const std::string& tag) override;
+ 
+   // WorkspaceExtension:
+   std::string GetWorkspace() const override;
+@@ -346,6 +347,7 @@ class WaylandToplevelWindow : public WaylandWindow,
+   std::unique_ptr<OrgKdeKwinAppmenu> appmenu_;
+   std::string appmenu_service_name_;
+   std::string appmenu_object_path_;
++  std::string toplevel_tag_;
+ 
+   base::WeakPtrFactory<WaylandToplevelWindow> weak_ptr_factory_{this};
+ };
