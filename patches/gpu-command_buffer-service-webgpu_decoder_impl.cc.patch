@@ -1,0 +1,134 @@
+diff --git a/gpu/command_buffer/service/webgpu_decoder_impl.cc b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+index 6d94a4f2e46c2d6511953deb7ffd3158e7636477..7f7f8735dd1ac9f0edcba04cc4abb3f196e1b4e2 100644
+--- a/gpu/command_buffer/service/webgpu_decoder_impl.cc
++++ b/gpu/command_buffer/service/webgpu_decoder_impl.cc
+@@ -26,6 +26,7 @@
+ #include "base/strings/string_split.h"
+ #include "base/task/bind_post_task.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
+ #include "base/unguessable_token.h"
+ #include "build/build_config.h"
+@@ -43,6 +44,7 @@
+ #include "gpu/command_buffer/service/gl_utils.h"
+ #include "gpu/command_buffer/service/graphite_utils.h"
+ #include "gpu/command_buffer/service/isolation_key_provider.h"
++#include "gpu/command_buffer/service/memory_tracking.h"
+ #include "gpu/command_buffer/service/shared_context_state.h"
+ #include "gpu/command_buffer/service/shared_image/shared_image_factory.h"
+ #include "gpu/command_buffer/service/shared_image/shared_image_format_service_utils.h"
+@@ -100,6 +102,8 @@ constexpr wgpu::BufferUsage kAllowedMailboxBufferUsages =
+     wgpu::BufferUsage::CopySrc | wgpu::BufferUsage::CopyDst |
+     wgpu::BufferUsage::Storage;
+ 
++constexpr base::TimeDelta kDawnMemoryUpdateInterval = base::Milliseconds(250);
++
+ // Returns true if GL errors should be checked around a Skia write to
+ // `representation`, which may be an upload or a clear. Skia does not report GL
+ // errors from uploads or draws.
+@@ -233,12 +237,16 @@ class WebGPUDecoderImpl final : public WebGPUDecoder {
+     TRACE_EVENT0(TRACE_DISABLED_BY_DEFAULT("gpu.dawn"),
+                  "WebGPUDecoderImpl::PerformPollingWork");
+     if (known_device_metadata_.empty()) {
++      if (tracked_dawn_bytes_ > 0) {
++        UpdateDawnMemoryUsage(true);
++      }
+       return;
+     }
+ 
+     has_polling_work_ =
+         dawn::native::InstanceProcessEvents(dawn_instance_->Get());
+ 
++    bool device_erased = false;
+     for (auto it = known_device_metadata_.begin();
+          it != known_device_metadata_.end();) {
+       auto& device = it->first;
+@@ -248,10 +256,12 @@ class WebGPUDecoderImpl final : public WebGPUDecoder {
+         // removed from the wire.
+         // Release the device and erase it from the map.
+         it = known_device_metadata_.erase(it);
++        device_erased = true;
+       } else {
+         ++it;
+       }
+     }
++    UpdateDawnMemoryUsage(device_erased);
+   }
+ 
+   TextureBase* GetTextureBase(uint32_t client_id) override { NOTREACHED(); }
+@@ -433,8 +443,10 @@ class WebGPUDecoderImpl final : public WebGPUDecoder {
+   }
+ 
+   bool ClearSharedImageWithSkia(const Mailbox& mailbox);
++  void UpdateDawnMemoryUsage(bool force);
+ 
+   scoped_refptr<SharedContextState> shared_context_state_;
++  scoped_refptr<MemoryTracker> dawn_memory_tracker_;
+ 
+   std::unique_ptr<SharedImageRepresentationFactory>
+       shared_image_representation_factory_;
+@@ -1060,6 +1072,8 @@ class WebGPUDecoderImpl final : public WebGPUDecoder {
+ 
+   bool has_polling_work_ = false;
+   bool destroyed_ = false;
++  uint64_t tracked_dawn_bytes_ = 0;
++  base::TimeTicks last_dawn_memory_update_;
+ 
+   scoped_refptr<gl::GLContext> gl_context_;
+ 
+@@ -1134,6 +1148,7 @@ WebGPUDecoderImpl::WebGPUDecoderImpl(
+     IsolationKeyProvider* isolation_key_provider)
+     : WebGPUDecoder(client, command_buffer_service, outputter),
+       shared_context_state_(std::move(shared_context_state)),
++      dawn_memory_tracker_(memory_tracker),
+       shared_image_representation_factory_(
+           std::make_unique<SharedImageRepresentationFactory>(
+               shared_image_manager,
+@@ -1250,11 +1265,46 @@ void WebGPUDecoderImpl::Destroy(bool have_context) {
+   }
+ 
+   known_device_metadata_.clear();
++  UpdateDawnMemoryUsage(true);
+   wire_server_ = nullptr;
+ 
+   destroyed_ = true;
+ }
+ 
++void WebGPUDecoderImpl::UpdateDawnMemoryUsage(bool force) {
++  if (!dawn_memory_tracker_) {
++    return;
++  }
++  base::TimeTicks now = base::TimeTicks::Now();
++  if (!force && !last_dawn_memory_update_.is_null() &&
++      now - last_dawn_memory_update_ < kDawnMemoryUpdateInterval) {
++    return;
++  }
++  last_dawn_memory_update_ = now;
++
++  uint64_t total_bytes = 0;
++  for (const auto& [device, metadata] : known_device_metadata_) {
++    if (!device || metadata.adapterType == wgpu::AdapterType::CPU ||
++        dawn::native::IsDeviceLost(device.Get())) {
++      continue;
++    }
++    dawn::native::AllocatorMemoryInfo alloc_info =
++        dawn::native::GetAllocatorMemoryInfo(device.Get());
++    dawn::native::MemoryUsageInfo est_info =
++        dawn::native::ComputeEstimatedMemoryUsageInfo(device.Get());
++    uint64_t allocated =
++        alloc_info.totalAllocatedMemory + alloc_info.totalLazyAllocatedMemory;
++    total_bytes += std::max(allocated, est_info.totalUsage);
++  }
++  if (total_bytes == tracked_dawn_bytes_) {
++    return;
++  }
++  int64_t delta = static_cast<int64_t>(total_bytes) -
++                  static_cast<int64_t>(tracked_dawn_bytes_);
++  tracked_dawn_bytes_ = total_bytes;
++  dawn_memory_tracker_->TrackMemoryAllocatedChange(delta);
++}
++
+ ContextResult WebGPUDecoderImpl::Initialize(
+     const GpuFeatureInfo& gpu_feature_info) {
+   // TODO(senorblanco): forceFallbackAdapter with --force-webgpu-compat

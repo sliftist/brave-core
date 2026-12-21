@@ -37,6 +37,7 @@ class AppTabsController : public TabStripModelObserver {
   void ToggleOwnTabStrip();
   void SetOwnTabStripHidden(bool hidden);
   TabThumbnailInfo GetTabThumbnail(int32_t tab_handle) const;
+  uint64_t GetTabNetworkBytes(int32_t tab_handle) const;
 
   bool own_tab_strip_hidden() const {
     return own_tab_strip_hidden_;

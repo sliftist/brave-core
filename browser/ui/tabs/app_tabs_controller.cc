@@ -25,6 +25,7 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/process/process.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -44,13 +45,20 @@
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "content/public/browser/gpu_data_manager.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_process_host.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "gpu/ipc/common/memory_stats.h"
+#include "net/base/ip_address.h"
+#include "net/base/ip_endpoint.h"
+#include "net/base/url_util.h"
 #include "skia/ext/image_operations.h"
+#include "third_party/blink/public/mojom/loader/resource_load_info.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host_platform.h"
@@ -89,6 +97,67 @@ constexpr int kMaxStoredThumbHeight = 280;
 constexpr int kThumbnailJpegQuality = 82;
 constexpr int kPageSnapshotDelayMs = 550;
 constexpr int kSpaReprobeDelayMs = 500;
+constexpr char kProcDirPrefix[] = "/proc/";
+constexpr char kProcStatusSuffix[] = "/status";
+constexpr char kRssAnonPrefix[] = "RssAnon:";
+constexpr uint64_t kBytesPerKiB = 1024ULL;
+constexpr uint64_t kResourceQuantizeBytes = 4ULL * 1024ULL * 1024ULL;
+constexpr int kResourcePollIntervalSeconds = 3;
+
+uint64_t QuantizeResourceBytes(uint64_t bytes) {
+  return (bytes / kResourceQuantizeBytes) * kResourceQuantizeBytes;
+}
+
+uint64_t ReadProcessRssAnonBytes(base::ProcessId pid) {
+  if (pid <= 0) {
+    return 0;
+  }
+  std::string path =
+      std::string(kProcDirPrefix) + base::NumberToString(pid) + kProcStatusSuffix;
+  base::ScopedFD fd(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+  if (!fd.is_valid()) {
+    return 0;
+  }
+  std::string contents;
+  char buffer[kReadBufferBytes];
+  while (true) {
+    ssize_t count = read(fd.get(), buffer, sizeof(buffer));
+    if (count < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return 0;
+    }
+    if (count == 0) {
+      break;
+    }
+    contents.append(buffer, static_cast<size_t>(count));
+  }
+  std::string_view remaining(contents);
+  while (!remaining.empty()) {
+    size_t eol = remaining.find('\n');
+    std::string_view line =
+        eol == std::string_view::npos ? remaining : remaining.substr(0, eol);
+    if (eol == std::string_view::npos) {
+      remaining = std::string_view();
+    } else {
+      remaining.remove_prefix(eol + 1);
+    }
+    if (base::StartsWith(line, kRssAnonPrefix)) {
+      line.remove_prefix(std::string_view(kRssAnonPrefix).size());
+      line = base::TrimWhitespaceASCII(line, base::TRIM_ALL);
+      size_t space = line.find(' ');
+      std::string_view kb_str =
+          space == std::string_view::npos ? line : line.substr(0, space);
+      uint64_t kb = 0;
+      if (base::StringToUint64(kb_str, &kb)) {
+        return kb * kBytesPerKiB;
+      }
+      return 0;
+    }
+  }
+  return 0;
+}
 
 std::u16string BuildExtractPreviewImageScript(const GURL& stale_url) {
   std::string stale_json =
@@ -422,9 +491,25 @@ class AppTabsService {
 
     initialized_ = true;
     last_written_.clear();
+    if (base::SequencedTaskRunner::HasCurrentDefault()) {
+      resource_timer_.Start(
+          FROM_HERE,
+          base::Seconds(kResourcePollIntervalSeconds),
+          base::BindRepeating(&AppTabsService::PollResources,
+                              base::Unretained(this)));
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE,
+          base::BindOnce(&AppTabsService::PollResources,
+                         weak_ptr_factory_.GetWeakPtr()));
+    }
   }
 
   void TearDownDirectory() {
+    resource_timer_.Stop();
+    gpu_poll_in_flight_ = false;
+    gpu_stats_ = {};
+    rss_anon_by_pid_.clear();
+    weak_ptr_factory_.InvalidateWeakPtrs();
     ctl_watcher_.reset();
     ctl_fd_.reset();
     pending_input_.clear();
@@ -444,6 +529,71 @@ class AppTabsService {
     initialized_ = false;
   }
 
+  void PollResources() {
+    if (!initialized_ || controllers_.empty()) {
+      return;
+    }
+    if (content::GpuDataManager::Initialized()) {
+      if (gpu_poll_in_flight_) {
+        return;
+      }
+      gpu_poll_in_flight_ = true;
+      content::GpuDataManager::GetInstance()
+          ->RequestVideoMemoryUsageStatsUpdate(
+              base::BindOnce(&AppTabsService::OnVideoMemoryStats,
+                             weak_ptr_factory_.GetWeakPtr()));
+      return;
+    }
+    RefreshProcessRam();
+    SchedulePublish();
+  }
+
+  void OnVideoMemoryStats(const gpu::VideoMemoryUsageStats& stats) {
+    gpu_poll_in_flight_ = false;
+    gpu_stats_ = stats;
+    RefreshProcessRam();
+    SchedulePublish();
+  }
+
+  void RefreshProcessRam() {
+    std::set<base::ProcessId> pids;
+    for (AppTabsController* controller : controllers_) {
+      BrowserWindowInterface& browser = controller->browser();
+      if (browser.IsDeleteScheduled() ||
+          browser.GetProfile()->ShutdownStarted()) {
+        continue;
+      }
+      TabStripModel* model = browser.GetTabStripModel();
+      if (!model) {
+        continue;
+      }
+      for (int i = 0; i < model->count(); ++i) {
+        tabs::TabInterface* tab = model->GetTabAtIndex(i);
+        if (!tab ||
+            sidebar::IsWebPanelTab(base::to_address(&browser),
+                                   tab->GetContents())) {
+          continue;
+        }
+        if (content::WebContents* contents = tab->GetContents()) {
+          contents->ForEachRenderFrameHost([&](content::RenderFrameHost* rfh) {
+            if (!rfh || !rfh->IsRenderFrameLive() || !rfh->GetProcess()) {
+              return;
+            }
+            const base::Process& proc = rfh->GetProcess()->GetProcess();
+            if (proc.IsValid() && proc.Pid() > 0) {
+              pids.insert(proc.Pid());
+            }
+          });
+        }
+      }
+    }
+    std::map<base::ProcessId, uint64_t> updated;
+    for (base::ProcessId pid : pids) {
+      updated[pid] = ReadProcessRssAnonBytes(pid);
+    }
+    rss_anon_by_pid_ = std::move(updated);
+  }
+
   void PublishScheduled() {
     publish_scheduled_ = false;
     PublishNow();
@@ -454,7 +604,23 @@ class AppTabsService {
       return;
     }
 
-    base::ListValue windows_list;
+    struct CollectedTab {
+      int32_t raw_handle = 0;
+      std::string id;
+      std::string title;
+      bool is_active = false;
+      base::ProcessId main_pid = 0;
+      std::set<base::ProcessId> pids;
+    };
+    struct CollectedWindow {
+      raw_ptr<AppTabsController> controller = nullptr;
+      std::string active_tab_id;
+      std::vector<CollectedTab> tabs;
+    };
+
+    std::vector<CollectedWindow> collected_windows;
+    std::map<base::ProcessId, size_t> pid_share_counts;
+
     for (AppTabsController* controller : controllers_) {
       BrowserWindowInterface& browser = controller->browser();
       if (browser.IsDeleteScheduled() ||
@@ -467,8 +633,8 @@ class AppTabsService {
         continue;
       }
 
-      base::ListValue tabs_list;
-      std::string active_tab_id;
+      CollectedWindow collected_win;
+      collected_win.controller = controller;
       const tabs::TabInterface* active_tab = model->GetActiveTab();
 
       for (int i = 0; i < model->count(); ++i) {
@@ -478,38 +644,106 @@ class AppTabsService {
                                    tab->GetContents())) {
           continue;
         }
-        int32_t raw_handle = tab->GetHandle().raw_value();
-        std::string id = base::NumberToString(raw_handle);
+        CollectedTab entry;
+        entry.raw_handle = tab->GetHandle().raw_value();
+        entry.id = base::NumberToString(entry.raw_handle);
         std::u16string title_u16;
         if (const TabUIHelper* helper = TabUIHelper::From(tab)) {
           title_u16 = helper->GetTitle();
         } else if (content::WebContents* contents = tab->GetContents()) {
           title_u16 = contents->GetTitle();
         }
-        if (tab == active_tab || active_tab_id.empty()) {
-          active_tab_id = id;
+        entry.title = base::UTF16ToUTF8(title_u16);
+        entry.is_active = (tab == active_tab);
+        if (entry.is_active || collected_win.active_tab_id.empty()) {
+          collected_win.active_tab_id = entry.id;
         }
+        if (content::WebContents* contents = tab->GetContents()) {
+          if (content::RenderFrameHost* main_rfh =
+                  contents->GetPrimaryMainFrame()) {
+            if (main_rfh->IsRenderFrameLive() && main_rfh->GetProcess()) {
+              const base::Process& proc = main_rfh->GetProcess()->GetProcess();
+              if (proc.IsValid() && proc.Pid() > 0) {
+                entry.main_pid = proc.Pid();
+              }
+            }
+          }
+          contents->ForEachRenderFrameHost([&](content::RenderFrameHost* rfh) {
+            if (!rfh || !rfh->IsRenderFrameLive() || !rfh->GetProcess()) {
+              return;
+            }
+            const base::Process& proc = rfh->GetProcess()->GetProcess();
+            if (proc.IsValid() && proc.Pid() > 0) {
+              entry.pids.insert(proc.Pid());
+            }
+          });
+          if (entry.main_pid <= 0 && !entry.pids.empty()) {
+            entry.main_pid = *entry.pids.begin();
+          }
+        }
+        for (base::ProcessId pid : entry.pids) {
+          ++pid_share_counts[pid];
+          if (!rss_anon_by_pid_.contains(pid)) {
+            rss_anon_by_pid_[pid] = ReadProcessRssAnonBytes(pid);
+          }
+        }
+        collected_win.tabs.push_back(std::move(entry));
+      }
+
+      if (!collected_win.tabs.empty()) {
+        collected_windows.push_back(std::move(collected_win));
+      }
+    }
+
+    base::ListValue windows_list;
+    for (CollectedWindow& collected_win : collected_windows) {
+      AppTabsController* controller = collected_win.controller;
+      base::ListValue tabs_list;
+      for (CollectedTab& entry : collected_win.tabs) {
+        uint64_t vram_bytes = 0;
+        uint64_t ram_bytes = 0;
+        for (base::ProcessId pid : entry.pids) {
+          size_t shares = std::max<size_t>(1, pid_share_counts[pid]);
+          auto gpu_it = gpu_stats_.process_map.find(pid);
+          if (gpu_it != gpu_stats_.process_map.end() &&
+              !gpu_it->second.has_duplicates) {
+            vram_bytes += gpu_it->second.video_memory / shares;
+          }
+          auto ram_it = rss_anon_by_pid_.find(pid);
+          if (ram_it != rss_anon_by_pid_.end()) {
+            ram_bytes += ram_it->second / shares;
+          }
+        }
+        uint64_t net_bytes = controller->GetTabNetworkBytes(entry.raw_handle);
+
         base::DictValue tab_dict;
-        tab_dict.Set("id", std::move(id));
-        tab_dict.Set("title", base::UTF16ToUTF8(title_u16));
+        tab_dict.Set("id", std::move(entry.id));
+        tab_dict.Set("title", std::move(entry.title));
         AppTabsController::TabThumbnailInfo thumb =
-            controller->GetTabThumbnail(raw_handle);
+            controller->GetTabThumbnail(entry.raw_handle);
         if (!thumb.path.empty() && thumb.revision > 0) {
           tab_dict.Set("thumbnail", std::move(thumb.path));
           tab_dict.Set("thumbRev", base::NumberToString(thumb.revision));
         }
+        if (entry.main_pid > 0) {
+          tab_dict.Set("rendererPid", static_cast<int>(entry.main_pid));
+        }
+        base::DictValue resources_dict;
+        resources_dict.Set(
+            "vram", base::NumberToString(QuantizeResourceBytes(vram_bytes)));
+        resources_dict.Set(
+            "ram", base::NumberToString(QuantizeResourceBytes(ram_bytes)));
+        resources_dict.Set(
+            "net", base::NumberToString(QuantizeResourceBytes(net_bytes)));
+        tab_dict.Set("resources", std::move(resources_dict));
         tabs_list.Append(std::move(tab_dict));
-      }
-
-      if (tabs_list.empty()) {
-        continue;
       }
 
       base::DictValue window_dict;
       window_dict.Set("window", controller->window_id());
       window_dict.Set("tag", controller->window_tag());
       window_dict.Set("ownTabBar", !controller->own_tab_strip_hidden());
-      window_dict.Set("activeTab", std::move(active_tab_id));
+      window_dict.Set("activeTab", std::move(collected_win.active_tab_id));
       window_dict.Set("tabs", std::move(tabs_list));
       windows_list.Append(std::move(window_dict));
     }
@@ -625,6 +859,11 @@ class AppTabsService {
   std::string pending_input_;
   std::string last_written_;
   std::vector<AppTabsController*> controllers_;
+  base::RepeatingTimer resource_timer_;
+  bool gpu_poll_in_flight_ = false;
+  gpu::VideoMemoryUsageStats gpu_stats_;
+  std::map<base::ProcessId, uint64_t> rss_anon_by_pid_;
+  base::WeakPtrFactory<AppTabsService> weak_ptr_factory_{this};
 };
 
 }
@@ -680,6 +919,10 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
       return {};
     }
     return {thumb_path_.value(), revision_};
+  }
+
+  uint64_t network_bytes() const {
+    return network_bytes_;
   }
 
  private:
@@ -775,6 +1018,37 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
     ProbePagePreviewImage();
     if (!has_seo_thumbnail_) {
       SchedulePageSnapshot();
+    }
+  }
+
+  void ResourceLoadComplete(
+      content::RenderFrameHost* render_frame_host,
+      const content::GlobalRequestID& request_id,
+      const GURL& original_url,
+      const blink::mojom::ResourceLoadInfo& resource_load_info) override {
+    if (resource_load_info.was_cached) {
+      return;
+    }
+    if (resource_load_info.network_info &&
+        resource_load_info.network_info->remote_endpoint &&
+        resource_load_info.network_info->remote_endpoint->address()
+            .IsLoopback()) {
+      return;
+    }
+    const GURL& check_url =
+        resource_load_info.final_url.is_valid() ? resource_load_info.final_url
+                                                : original_url;
+    if (check_url.is_valid() && net::IsLocalhost(check_url)) {
+      return;
+    }
+    uint64_t received = resource_load_info.total_received_bytes.InBytes();
+    if (received == 0) {
+      return;
+    }
+    uint64_t before = QuantizeResourceBytes(network_bytes_);
+    network_bytes_ += received;
+    if (QuantizeResourceBytes(network_bytes_) != before) {
+      AppTabsService::GetInstance().SchedulePublish();
     }
   }
 
@@ -995,6 +1269,7 @@ class AppTabThumbnailTracker : public content::WebContentsObserver {
   GURL stale_seo_url_;
   uint64_t navigation_epoch_ = 1;
   uint64_t revision_ = 0;
+  uint64_t network_bytes_ = 0;
   bool has_seo_thumbnail_ = false;
   base::WeakPtrFactory<AppTabThumbnailTracker> weak_ptr_factory_{this};
 };
@@ -1057,6 +1332,14 @@ AppTabsController::TabThumbnailInfo AppTabsController::GetTabThumbnail(
     return {};
   }
   return it->second->info();
+}
+
+uint64_t AppTabsController::GetTabNetworkBytes(int32_t tab_handle) const {
+  auto it = thumbnail_trackers_.find(tab_handle);
+  if (it == thumbnail_trackers_.end()) {
+    return 0;
+  }
+  return it->second->network_bytes();
 }
 
 void AppTabsController::EnsureWindowTag() {
