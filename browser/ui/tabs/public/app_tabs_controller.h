@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "base/callback_list.h"
@@ -11,8 +12,15 @@
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
+class AppTabThumbnailTracker;
+
 class AppTabsController : public TabStripModelObserver {
  public:
+  struct TabThumbnailInfo {
+    std::string path;
+    uint64_t revision = 0;
+  };
+
   DECLARE_USER_DATA(AppTabsController);
 
   static AppTabsController* From(BrowserWindowInterface* browser);
@@ -28,6 +36,7 @@ class AppTabsController : public TabStripModelObserver {
   void EnsureWindowTag();
   void ToggleOwnTabStrip();
   void SetOwnTabStripHidden(bool hidden);
+  TabThumbnailInfo GetTabThumbnail(int32_t tab_handle) const;
 
   bool own_tab_strip_hidden() const {
     return own_tab_strip_hidden_;
@@ -62,7 +71,7 @@ class AppTabsController : public TabStripModelObserver {
   void OnTabPinnedStateChanged(tabs::TabInterface* tab, int index) override;
   void OnSplitTabChanged(const SplitTabChange& change) override;
 
-  void RefreshTabSubscriptions();
+  void RefreshTabTrackers();
 
   const raw_ref<BrowserWindowInterface> browser_;
   std::string window_id_;
@@ -70,6 +79,8 @@ class AppTabsController : public TabStripModelObserver {
   bool tagged_ = false;
   bool own_tab_strip_hidden_ = false;
   std::map<int32_t, base::CallbackListSubscription> tab_ui_subscriptions_;
+  std::map<int32_t, std::unique_ptr<AppTabThumbnailTracker>>
+      thumbnail_trackers_;
   base::RepeatingClosureList visibility_callbacks_;
 
   ui::ScopedUnownedUserData<AppTabsController> scoped_unowned_user_data_;

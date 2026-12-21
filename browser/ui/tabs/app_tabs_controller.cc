@@ -1,11 +1,13 @@
 #include "brave/browser/ui/tabs/public/app_tabs_controller.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <optional>
@@ -20,11 +22,15 @@
 #include "base/functional/bind.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
 #include "base/types/to_address.h"
 #include "base/values.h"
 #include "brave/browser/ui/sidebar/sidebar_utils.h"
@@ -33,32 +39,161 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
+#include "chrome/browser/ui/thumbnails/thumbnail_image.h"
+#include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
+#include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/tabs/public/tab_interface.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "content/public/browser/page.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_observer.h"
+#include "skia/ext/image_operations.h"
+#include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/aura/window.h"
 #include "ui/aura/window_tree_host_platform.h"
 #include "ui/base/base_window.h"
+#include "ui/gfx/codec/jpeg_codec.h"
+#include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "ui/platform_window/extensions/wayland_extension.h"
+#include "url/gurl.h"
 
 namespace {
 
 constexpr char kRuntimeEnvVar[] = "XDG_RUNTIME_DIR";
 constexpr char kFallbackRuntimeDir[] = "/run/user/0";
 constexpr char kRuntimeSubdir[] = "app-tabs";
+constexpr char kThumbsSubdir[] = "thumbs";
 constexpr char kStateFileName[] = "state.json";
 constexpr char kTempStateFileName[] = "state.json.tmp";
 constexpr char kControlFifoName[] = "ctl";
 constexpr char kLockFileName[] = "lock";
 constexpr char kWindowIdPrefix[] = "win-";
 constexpr char kWindowTagPrefix[] = "app-tabs:";
+constexpr char kThumbFilePrefix[] = "tab-";
+constexpr char kThumbFileSuffix[] = ".jpg";
+constexpr char kTempFileSuffix[] = ".tmp";
 constexpr mode_t kBaseDirPermissions = 0755;
 constexpr mode_t kProcessDirPermissions = 0700;
 constexpr mode_t kFilePermissions = 0600;
 constexpr size_t kReadBufferBytes = 4096;
+constexpr int kTargetThumbWidth = 360;
+constexpr int kTargetThumbHeight = 202;
+constexpr uint32_t kMaxDownloadBitmapPx = 1600;
+constexpr int kMinSeoImagePx = 48;
+constexpr int kMaxStoredThumbWidth = 360;
+constexpr int kMaxStoredThumbHeight = 240;
+constexpr int kSnapshotAspectWidth = 16;
+constexpr int kSnapshotAspectHeight = 10;
+constexpr int kThumbnailJpegQuality = 82;
+constexpr int kPageSnapshotDelayMs = 550;
 
-bool WriteStringAtomically(const base::FilePath& temp_path,
-                           const base::FilePath& final_path,
-                           std::string_view contents) {
+constexpr char16_t kExtractPreviewImageScript[] = uR"JS(
+(() => {
+  const resolve = (raw) => {
+    if (!raw || typeof raw !== 'string') {
+      return '';
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return '';
+    }
+    try {
+      const parsed = new URL(trimmed, document.baseURI);
+      if (parsed.protocol === 'https:' ||
+          parsed.protocol === 'http:' ||
+          parsed.protocol === 'data:' ||
+          parsed.protocol === 'blob:') {
+        return parsed.href;
+      }
+    } catch {
+    }
+    return '';
+  };
+  const selectors = [
+    'meta[property="og:image:secure_url"]',
+    'meta[property="og:image"]',
+    'meta[property="og:image:url"]',
+    'meta[name="og:image"]',
+    'meta[name="twitter:image"]',
+    'meta[name="twitter:image:src"]',
+    'meta[property="twitter:image"]',
+    'meta[property="twitter:image:src"]',
+    'meta[name="thumbnail"]',
+    'meta[itemprop="thumbnailUrl"]',
+    'meta[itemprop="image"]',
+    'link[rel="image_src"]'
+  ];
+  for (const selector of selectors) {
+    const element = document.querySelector(selector);
+    const raw = element
+        ? (element.getAttribute('content') || element.getAttribute('href'))
+        : '';
+    const resolved = resolve(raw);
+    if (resolved) {
+      return resolved;
+    }
+  }
+  const pickFromJsonLd = (node) => {
+    if (!node || typeof node !== 'object') {
+      return '';
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const found = pickFromJsonLd(item);
+        if (found) {
+          return found;
+        }
+      }
+      return '';
+    }
+    for (const key of ['thumbnailUrl', 'image']) {
+      const value = node[key];
+      if (typeof value === 'string') {
+        const resolved = resolve(value);
+        if (resolved) {
+          return resolved;
+        }
+      } else if (Array.isArray(value)) {
+        for (const entry of value) {
+          const candidate = typeof entry === 'string'
+              ? entry
+              : (entry && (entry.url || entry.contentUrl));
+          const resolved = resolve(candidate);
+          if (resolved) {
+            return resolved;
+          }
+        }
+      } else if (value && typeof value === 'object') {
+        const resolved = resolve(value.url || value.contentUrl);
+        if (resolved) {
+          return resolved;
+        }
+      }
+    }
+    if (node['@graph']) {
+      return pickFromJsonLd(node['@graph']);
+    }
+    return '';
+  };
+  for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try {
+      const found = pickFromJsonLd(JSON.parse(script.textContent || ''));
+      if (found) {
+        return found;
+      }
+    } catch {
+    }
+  }
+  return '';
+})()
+)JS";
+
+bool WriteBytesAtomically(const base::FilePath& temp_path,
+                          const base::FilePath& final_path,
+                          std::string_view contents) {
   base::ScopedFD fd(open(temp_path.value().c_str(),
                          O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC,
                          kFilePermissions));
@@ -85,6 +220,43 @@ bool WriteStringAtomically(const base::FilePath& temp_path,
   return true;
 }
 
+void RemoveFilesInDirectory(const base::FilePath& dir_path) {
+  DIR* dir = opendir(dir_path.value().c_str());
+  if (!dir) {
+    return;
+  }
+  while (true) {
+    struct dirent* entry = readdir(dir);
+    if (!entry) {
+      break;
+    }
+    std::string_view name(entry->d_name);
+    if (name == "." || name == "..") {
+      continue;
+    }
+    unlink(dir_path.Append(name).value().c_str());
+  }
+  closedir(dir);
+}
+
+SkBitmap ScaleDownBitmapIfNeeded(const SkBitmap& bitmap) {
+  int width = bitmap.width();
+  int height = bitmap.height();
+  if (width <= 0 || height <= 0) {
+    return bitmap;
+  }
+  if (width <= kMaxStoredThumbWidth && height <= kMaxStoredThumbHeight) {
+    return bitmap;
+  }
+  double scale_w = static_cast<double>(kMaxStoredThumbWidth) / width;
+  double scale_h = static_cast<double>(kMaxStoredThumbHeight) / height;
+  double scale = std::min(scale_w, scale_h);
+  int target_w = std::max(1, static_cast<int>(width * scale + 0.5));
+  int target_h = std::max(1, static_cast<int>(height * scale + 0.5));
+  return skia::ImageOperations::Resize(
+      bitmap, skia::ImageOperations::RESIZE_BETTER, target_w, target_h);
+}
+
 class AppTabsService {
  public:
   static AppTabsService& GetInstance() {
@@ -96,6 +268,13 @@ class AppTabsService {
     ++next_window_number_;
     return std::string(kWindowIdPrefix) +
            base::NumberToString(next_window_number_);
+  }
+
+  base::FilePath ThumbnailPathForTab(int32_t tab_handle) {
+    EnsureInitialized();
+    return thumbs_dir_path_.Append(std::string(kThumbFilePrefix) +
+                                   base::NumberToString(tab_handle) +
+                                   kThumbFileSuffix);
   }
 
   void Register(AppTabsController* controller) {
@@ -142,6 +321,9 @@ class AppTabsService {
     dir_path_ = app_tabs_root.Append(base::NumberToString(getpid()));
     mkdir(dir_path_.value().c_str(), kProcessDirPermissions);
 
+    thumbs_dir_path_ = dir_path_.Append(kThumbsSubdir);
+    mkdir(thumbs_dir_path_.value().c_str(), kProcessDirPermissions);
+
     base::FilePath lock_path = dir_path_.Append(kLockFileName);
     lock_fd_.reset(open(lock_path.value().c_str(),
                         O_CREAT | O_RDWR | O_CLOEXEC,
@@ -172,6 +354,10 @@ class AppTabsService {
     ctl_fd_.reset();
     pending_input_.clear();
     last_written_.clear();
+    if (!thumbs_dir_path_.empty()) {
+      RemoveFilesInDirectory(thumbs_dir_path_);
+      rmdir(thumbs_dir_path_.value().c_str());
+    }
     if (!dir_path_.empty()) {
       unlink(dir_path_.Append(kTempStateFileName).value().c_str());
       unlink(dir_path_.Append(kStateFileName).value().c_str());
@@ -217,7 +403,8 @@ class AppTabsService {
                                    tab->GetContents())) {
           continue;
         }
-        std::string id = base::NumberToString(tab->GetHandle().raw_value());
+        int32_t raw_handle = tab->GetHandle().raw_value();
+        std::string id = base::NumberToString(raw_handle);
         std::u16string title_u16;
         if (const TabUIHelper* helper = TabUIHelper::From(tab)) {
           title_u16 = helper->GetTitle();
@@ -230,6 +417,12 @@ class AppTabsService {
         base::DictValue tab_dict;
         tab_dict.Set("id", std::move(id));
         tab_dict.Set("title", base::UTF16ToUTF8(title_u16));
+        AppTabsController::TabThumbnailInfo thumb =
+            controller->GetTabThumbnail(raw_handle);
+        if (!thumb.path.empty() && thumb.revision > 0) {
+          tab_dict.Set("thumbnail", std::move(thumb.path));
+          tab_dict.Set("thumbRev", base::NumberToString(thumb.revision));
+        }
         tabs_list.Append(std::move(tab_dict));
       }
 
@@ -252,9 +445,9 @@ class AppTabsService {
     if (!json || *json == last_written_) {
       return;
     }
-    if (WriteStringAtomically(dir_path_.Append(kTempStateFileName),
-                              dir_path_.Append(kStateFileName),
-                              *json)) {
+    if (WriteBytesAtomically(dir_path_.Append(kTempStateFileName),
+                             dir_path_.Append(kStateFileName),
+                             *json)) {
       last_written_ = std::move(*json);
     }
   }
@@ -350,6 +543,7 @@ class AppTabsService {
   bool publish_scheduled_ = false;
   int next_window_number_ = 0;
   base::FilePath dir_path_;
+  base::FilePath thumbs_dir_path_;
   base::ScopedFD lock_fd_;
   base::ScopedFD ctl_fd_;
   std::unique_ptr<base::FileDescriptorWatcher::Controller> ctl_watcher_;
@@ -359,6 +553,320 @@ class AppTabsService {
 };
 
 }
+
+class AppTabThumbnailTracker : public content::WebContentsObserver {
+ public:
+  explicit AppTabThumbnailTracker(tabs::TabInterface* tab)
+      : tab_handle_(tab->GetHandle().raw_value()),
+        thumb_path_(AppTabsService::GetInstance().ThumbnailPathForTab(
+            tab->GetHandle().raw_value())),
+        task_runner_(base::SequencedTaskRunner::HasCurrentDefault()
+                         ? base::SequencedTaskRunner::GetCurrentDefault()
+                         : nullptr) {
+    BindTab(tab);
+  }
+
+  AppTabThumbnailTracker(const AppTabThumbnailTracker&) = delete;
+  AppTabThumbnailTracker& operator=(const AppTabThumbnailTracker&) = delete;
+
+  ~AppTabThumbnailTracker() override {
+    thumbnail_subscription_.reset();
+    if (!thumb_path_.empty()) {
+      unlink(thumb_path_.value().c_str());
+      base::FilePath temp_path(thumb_path_.value() + kTempFileSuffix);
+      unlink(temp_path.value().c_str());
+    }
+  }
+
+  void BindTab(tabs::TabInterface* tab) {
+    if (!tab) {
+      return;
+    }
+    content::WebContents* contents = tab->GetContents();
+    if (contents != web_contents()) {
+      Observe(contents);
+      SubscribeToTabThumbnail(tab);
+      if (contents && !contents->IsLoading()) {
+        ProbePagePreviewImage();
+        SchedulePageSnapshot();
+      }
+    }
+  }
+
+  void OnBecameActive() {
+    if (!has_seo_thumbnail_ && revision_ == 0) {
+      ProbePagePreviewImage();
+      SchedulePageSnapshot();
+    }
+  }
+
+  AppTabsController::TabThumbnailInfo info() const {
+    if (revision_ == 0) {
+      return {};
+    }
+    return {thumb_path_.value(), revision_};
+  }
+
+ private:
+  void SubscribeToTabThumbnail(tabs::TabInterface* tab) {
+    thumbnail_subscription_.reset();
+    ThumbnailTabHelper* helper = ThumbnailTabHelper::From(tab);
+    if (!helper || !helper->thumbnail()) {
+      return;
+    }
+    scoped_refptr<ThumbnailImage> image = helper->thumbnail();
+    thumbnail_subscription_ = image->Subscribe();
+    thumbnail_subscription_->SetCompressedImageCallback(base::BindRepeating(
+        &AppTabThumbnailTracker::OnCompressedTabThumbnail,
+        weak_ptr_factory_.GetWeakPtr()));
+    if (!has_seo_thumbnail_ && revision_ == 0) {
+      image->RequestCompressedThumbnailData();
+    }
+  }
+
+  void PrimaryPageChanged(content::Page& page) override {
+    GURL current_url = page.GetMainDocument().GetLastCommittedURL();
+    if (current_url.EqualsIgnoringRef(committed_url_)) {
+      return;
+    }
+    committed_url_ = current_url;
+    ++navigation_epoch_;
+    has_seo_thumbnail_ = false;
+    downloaded_seo_url_ = GURL();
+    ProbePagePreviewImage();
+    SchedulePageSnapshot();
+  }
+
+  void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override {
+    if (render_frame_host && render_frame_host->IsInPrimaryMainFrame()) {
+      ProbePagePreviewImage();
+    }
+  }
+
+  void DidStopLoading() override {
+    ProbePagePreviewImage();
+    if (!has_seo_thumbnail_) {
+      SchedulePageSnapshot();
+    }
+  }
+
+  void ProbePagePreviewImage() {
+    content::WebContents* contents = web_contents();
+    if (!contents) {
+      return;
+    }
+    content::RenderFrameHost* main_frame = contents->GetPrimaryMainFrame();
+    if (!main_frame || !main_frame->IsRenderFrameLive()) {
+      return;
+    }
+    GURL url = main_frame->GetLastCommittedURL();
+    if (!url.SchemeIsHTTPOrHTTPS()) {
+      return;
+    }
+    if (committed_url_.is_empty()) {
+      committed_url_ = url;
+    }
+    main_frame->ExecuteJavaScriptInIsolatedWorld(
+        kExtractPreviewImageScript,
+        base::BindOnce(&AppTabThumbnailTracker::OnPreviewUrlExtracted,
+                       weak_ptr_factory_.GetWeakPtr(),
+                       navigation_epoch_),
+        ISOLATED_WORLD_ID_BRAVE_INTERNAL);
+  }
+
+  void OnPreviewUrlExtracted(uint64_t epoch, base::Value result) {
+    if (epoch != navigation_epoch_ || !result.is_string()) {
+      return;
+    }
+    const std::string& raw_url = result.GetString();
+    if (raw_url.empty()) {
+      return;
+    }
+    GURL image_url(raw_url);
+    if (!image_url.is_valid()) {
+      return;
+    }
+    if (has_seo_thumbnail_ && image_url == downloaded_seo_url_) {
+      return;
+    }
+    content::WebContents* contents = web_contents();
+    if (!contents) {
+      return;
+    }
+    downloaded_seo_url_ = image_url;
+    contents->DownloadImage(
+        image_url,
+        false,
+        gfx::Size(kTargetThumbWidth, kTargetThumbHeight),
+        kMaxDownloadBitmapPx,
+        false,
+        base::BindOnce(&AppTabThumbnailTracker::OnPreviewImageDownloaded,
+                       weak_ptr_factory_.GetWeakPtr(),
+                       epoch,
+                       image_url));
+  }
+
+  void OnPreviewImageDownloaded(uint64_t epoch,
+                                const GURL& image_url,
+                                int id,
+                                int http_status_code,
+                                const GURL& requested_url,
+                                const std::vector<SkBitmap>& bitmaps,
+                                const std::vector<gfx::Size>& sizes) {
+    if (epoch != navigation_epoch_) {
+      return;
+    }
+    const SkBitmap* best = nullptr;
+    int best_area = 0;
+    for (const SkBitmap& candidate : bitmaps) {
+      if (candidate.drawsNothing() ||
+          candidate.width() < kMinSeoImagePx ||
+          candidate.height() < kMinSeoImagePx) {
+        continue;
+      }
+      int area = candidate.width() * candidate.height();
+      if (area > best_area) {
+        best = &candidate;
+        best_area = area;
+      }
+    }
+    if (!best) {
+      if (downloaded_seo_url_ == image_url) {
+        downloaded_seo_url_ = GURL();
+      }
+      if (!has_seo_thumbnail_) {
+        SchedulePageSnapshot();
+      }
+      return;
+    }
+    if (StoreBitmap(*best)) {
+      has_seo_thumbnail_ = true;
+      downloaded_seo_url_ = image_url;
+    }
+  }
+
+  void SchedulePageSnapshot() {
+    if (has_seo_thumbnail_) {
+      return;
+    }
+    snapshot_timer_.Start(
+        FROM_HERE,
+        base::Milliseconds(kPageSnapshotDelayMs),
+        base::BindOnce(&AppTabThumbnailTracker::CapturePageSnapshot,
+                       weak_ptr_factory_.GetWeakPtr(),
+                       navigation_epoch_));
+  }
+
+  void CapturePageSnapshot(uint64_t epoch) {
+    if (epoch != navigation_epoch_ || has_seo_thumbnail_) {
+      return;
+    }
+    content::WebContents* contents = web_contents();
+    if (!contents) {
+      return;
+    }
+    content::RenderWidgetHostView* view = contents->GetRenderWidgetHostView();
+    if (!view || !view->IsShowing()) {
+      return;
+    }
+    gfx::Size view_size = view->GetViewBounds().size();
+    if (view_size.width() <= 0 || view_size.height() <= 0) {
+      return;
+    }
+    int crop_w = view_size.width();
+    int max_crop_h =
+        std::max(1, crop_w * kSnapshotAspectHeight / kSnapshotAspectWidth);
+    int crop_h = std::min(view_size.height(), max_crop_h);
+    int out_w = std::min(crop_w, kMaxStoredThumbWidth);
+    int out_h = std::max(1, crop_h * out_w / std::max(1, crop_w));
+
+    scoped_refptr<base::SequencedTaskRunner> runner = task_runner_;
+    base::WeakPtr<AppTabThumbnailTracker> weak_self =
+        weak_ptr_factory_.GetWeakPtr();
+    view->CopyFromSurface(
+        gfx::Rect(0, 0, crop_w, crop_h),
+        gfx::Size(out_w, out_h),
+        base::TimeDelta(),
+        base::BindOnce(
+            [](scoped_refptr<base::SequencedTaskRunner> target_runner,
+               base::WeakPtr<AppTabThumbnailTracker> self,
+               uint64_t captured_epoch,
+               const content::CopyFromSurfaceResult& result) {
+              if (!result.has_value() || result->bitmap.drawsNothing()) {
+                return;
+              }
+              SkBitmap bitmap = result->bitmap;
+              if (target_runner &&
+                  !target_runner->RunsTasksInCurrentSequence()) {
+                target_runner->PostTask(
+                    FROM_HERE,
+                    base::BindOnce(&AppTabThumbnailTracker::OnSurfaceBitmap,
+                                   self,
+                                   captured_epoch,
+                                   std::move(bitmap)));
+                return;
+              }
+              if (self) {
+                self->OnSurfaceBitmap(captured_epoch, std::move(bitmap));
+              }
+            },
+            runner,
+            weak_self,
+            epoch));
+  }
+
+  void OnSurfaceBitmap(uint64_t epoch, SkBitmap bitmap) {
+    if (epoch != navigation_epoch_ || has_seo_thumbnail_) {
+      return;
+    }
+    StoreBitmap(bitmap);
+  }
+
+  void OnCompressedTabThumbnail(
+      ThumbnailImage::CompressedThumbnailData compressed) {
+    if (has_seo_thumbnail_ || !compressed || compressed->data.empty()) {
+      return;
+    }
+    std::string_view bytes(
+        reinterpret_cast<const char*>(compressed->data.data()),
+        compressed->data.size());
+    WriteAndPublishBytes(bytes);
+  }
+
+  bool StoreBitmap(const SkBitmap& bitmap) {
+    SkBitmap scaled = ScaleDownBitmapIfNeeded(bitmap);
+    std::optional<std::vector<uint8_t>> encoded =
+        gfx::JPEGCodec::Encode(scaled, kThumbnailJpegQuality);
+    if (!encoded || encoded->empty()) {
+      return false;
+    }
+    std::string_view bytes(reinterpret_cast<const char*>(encoded->data()),
+                           encoded->size());
+    return WriteAndPublishBytes(bytes);
+  }
+
+  bool WriteAndPublishBytes(std::string_view bytes) {
+    base::FilePath temp_path(thumb_path_.value() + kTempFileSuffix);
+    if (!WriteBytesAtomically(temp_path, thumb_path_, bytes)) {
+      return false;
+    }
+    ++revision_;
+    AppTabsService::GetInstance().SchedulePublish();
+    return true;
+  }
+
+  const int32_t tab_handle_;
+  const base::FilePath thumb_path_;
+  scoped_refptr<base::SequencedTaskRunner> task_runner_;
+  std::unique_ptr<ThumbnailImage::Subscription> thumbnail_subscription_;
+  base::OneShotTimer snapshot_timer_;
+  GURL committed_url_;
+  GURL downloaded_seo_url_;
+  uint64_t navigation_epoch_ = 1;
+  uint64_t revision_ = 0;
+  bool has_seo_thumbnail_ = false;
+  base::WeakPtrFactory<AppTabThumbnailTracker> weak_ptr_factory_{this};
+};
 
 DEFINE_USER_DATA(AppTabsController);
 
@@ -397,7 +905,7 @@ AppTabsController::AppTabsController(BrowserWindowInterface& browser)
   window_id_ = AppTabsService::GetInstance().NextWindowId();
   window_tag_ = std::string(kWindowTagPrefix) + window_id_;
   browser.GetTabStripModel()->AddObserver(this);
-  RefreshTabSubscriptions();
+  RefreshTabTrackers();
   AppTabsService::GetInstance().Register(this);
 }
 
@@ -406,8 +914,18 @@ AppTabsController::~AppTabsController() {
     if (TabStripModel* model = browser_->GetTabStripModel()) {
       model->RemoveObserver(this);
     }
+    thumbnail_trackers_.clear();
     AppTabsService::GetInstance().Unregister(this);
   }
+}
+
+AppTabsController::TabThumbnailInfo AppTabsController::GetTabThumbnail(
+    int32_t tab_handle) const {
+  auto it = thumbnail_trackers_.find(tab_handle);
+  if (it == thumbnail_trackers_.end()) {
+    return {};
+  }
+  return it->second->info();
 }
 
 void AppTabsController::EnsureWindowTag() {
@@ -448,7 +966,8 @@ void AppTabsController::SetOwnTabStripHidden(bool hidden) {
   }
   own_tab_strip_hidden_ = hidden;
   LOG(INFO) << "[pid " << getpid() << "] window " << window_id_
-            << " ownTabBar changed: " << (hidden ? "true -> false" : "false -> true");
+            << " ownTabBar changed: "
+            << (hidden ? "true -> false" : "false -> true");
   visibility_callbacks_.Notify();
   AppTabsService::GetInstance().SchedulePublish();
 }
@@ -465,7 +984,14 @@ void AppTabsController::OnTabStripModelChanged(
   if (change.type() == TabStripModelChange::kInserted ||
       change.type() == TabStripModelChange::kRemoved ||
       change.type() == TabStripModelChange::kReplaced) {
-    RefreshTabSubscriptions();
+    RefreshTabTrackers();
+  }
+  if (selection.active_tab_changed() && selection.new_tab) {
+    auto it = thumbnail_trackers_.find(
+        selection.new_tab->GetHandle().raw_value());
+    if (it != thumbnail_trackers_.end()) {
+      it->second->OnBecameActive();
+    }
   }
   AppTabsService::GetInstance().SchedulePublish();
 }
@@ -484,10 +1010,11 @@ void AppTabsController::OnSplitTabChanged(const SplitTabChange& change) {
   AppTabsService::GetInstance().SchedulePublish();
 }
 
-void AppTabsController::RefreshTabSubscriptions() {
+void AppTabsController::RefreshTabTrackers() {
   TabStripModel* model = browser_->GetTabStripModel();
   if (!model) {
     tab_ui_subscriptions_.clear();
+    thumbnail_trackers_.clear();
     return;
   }
   std::set<int32_t> active_handles;
@@ -507,8 +1034,18 @@ void AppTabsController::RefreshTabSubscriptions() {
             })));
       }
     }
+    auto tracker_it = thumbnail_trackers_.find(handle);
+    if (tracker_it == thumbnail_trackers_.end()) {
+      thumbnail_trackers_.emplace(
+          handle, std::make_unique<AppTabThumbnailTracker>(tab));
+    } else {
+      tracker_it->second->BindTab(tab);
+    }
   }
   std::erase_if(tab_ui_subscriptions_, [&](const auto& pair) {
+    return !active_handles.contains(pair.first);
+  });
+  std::erase_if(thumbnail_trackers_, [&](const auto& pair) {
     return !active_handles.contains(pair.first);
   });
 }
