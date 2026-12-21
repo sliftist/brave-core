@@ -21,7 +21,12 @@ declare module './system_page-chromium.js' {
     shortcutsSupported_: boolean
     isMac_: boolean
     warnBeforeQuittingLabel_: string
+    lowVramModeEnabledPref_:
+        chrome.settingsPrivate.PrefObject<boolean> | undefined
+    gpuEnabledForLowVramPref_:
+        chrome.settingsPrivate.PrefObject<boolean> | undefined
     onShortcutsClick_(): void
+    shouldShowLowVramRestart_(): boolean
   }
 }
 
@@ -39,12 +44,18 @@ class SettingsSystemPageElement extends SettingsSystemPageElementChromium {
       shortcutsSupported_: { type: Boolean },
       isMac_: { type: Boolean },
       warnBeforeQuittingLabel_: { type: String },
+      lowVramModeEnabledPref_: { type: Object },
+      gpuEnabledForLowVramPref_: { type: Object },
     }
   }
 
   override accessor shortcutsSupported_: boolean =
       loadTimeData.getBoolean('areShortcutsSupported')
   override accessor isMac_: boolean = isMac
+  override accessor lowVramModeEnabledPref_:
+      chrome.settingsPrivate.PrefObject<boolean> | undefined = undefined
+  override accessor gpuEnabledForLowVramPref_:
+      chrome.settingsPrivate.PrefObject<boolean> | undefined = undefined
 
   // 'warnBeforeQuitting' is only registered as a localized string on mac
   // (see settings_localized_strings_provider.cc), so this must not be read
@@ -53,6 +64,22 @@ class SettingsSystemPageElement extends SettingsSystemPageElementChromium {
   // read) keeps it from ever calling into loadTimeData outside of mac.
   override accessor warnBeforeQuittingLabel_: string =
       isMac ? loadTimeData.getString('warnBeforeQuitting') : ''
+
+  override connectedCallback() {
+    super.connectedCallback()
+    this.mirrorPrefs({
+      'hardware_acceleration_mode.low_vram': 'lowVramModeEnabledPref_',
+      'hardware_acceleration_mode.enabled': 'gpuEnabledForLowVramPref_',
+    })
+  }
+
+  override shouldShowLowVramRestart_(): boolean {
+    if (!this.lowVramModeEnabledPref_) {
+      return false
+    }
+    return this.lowVramModeEnabledPref_.value !==
+        loadTimeData.getBoolean('lowVramModeEnabledAtStartup')
+  }
 
   override onShortcutsClick_() {
     Router.getInstance().navigateTo(routes.SHORTCUTS)

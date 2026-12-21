@@ -1,0 +1,28 @@
+diff --git a/third_party/blink/renderer/platform/graphics/exported_canvas_resource.cc b/third_party/blink/renderer/platform/graphics/exported_canvas_resource.cc
+index 1330c4e35622a3a528e8284cd2a7c7a4e9b6143e..016ed7ad27f7586274888554a531edcc577653b9 100644
+--- a/third_party/blink/renderer/platform/graphics/exported_canvas_resource.cc
++++ b/third_party/blink/renderer/platform/graphics/exported_canvas_resource.cc
+@@ -104,6 +104,23 @@ bool ExportedCanvasResource::OriginClean() const {
+ 
+ scoped_refptr<StaticBitmapImage> ExportedCanvasResource::Bitmap() {
+   TRACE_EVENT0("blink", "ExportedCanvasResource::Bitmap");
++  if (shared_image_->is_software()) {
++    auto mapping = shared_image_->Map();
++    if (!mapping) {
++      LOG(ERROR) << "MapSharedImage Failed.";
++      return nullptr;
++    }
++    auto sk_image =
++        SkImages::RasterFromPixmapCopy(mapping->GetSkPixmapForPlane(0));
++    mapping.reset();
++    if (!sk_image) {
++      return nullptr;
++    }
++    auto image = UnacceleratedStaticBitmapImage::Create(
++        sk_image, ImageOrientationEnum::kDefault, hdr_metadata_);
++    image->SetOriginClean(OriginClean());
++    return image;
++  }
+   if (use_legacy_external_canvas_resource_bitmap_path_) {
+     // On same thread we need to make sure context was not dropped, but
+     // in the cross-thread case, checking a WeakPtr in not thread safe, not

@@ -1,0 +1,188 @@
+diff --git a/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.cc b/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.cc
+index dc43c94c92555ee6dc3f81c300dc41f8aa363fc5..79f7fccd71183e2f12dcfd9a499f8d3768d63c89 100644
+--- a/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.cc
++++ b/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.cc
+@@ -14,11 +14,15 @@
+ #include "gpu/command_buffer/client/webgpu_interface.h"
+ #include "gpu/command_buffer/common/shared_image_capabilities.h"
+ #include "gpu/command_buffer/common/shared_image_usage.h"
++#include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
+ #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
++#include "third_party/skia/include/core/SkImageInfo.h"
+ 
+ namespace blink {
+ 
+ namespace {
++constexpr size_t kMaxSoftwarePoolSize = 4;
++
+ viz::SharedImageFormat WGPUFormatToViz(wgpu::TextureFormat format) {
+   switch (format) {
+     case wgpu::TextureFormat::BGRA8Unorm:
+@@ -140,6 +144,13 @@ void WebGPUSwapBufferProvider::Neuter() {
+   if (swap_buffer_pool_) {
+     swap_buffer_pool_->Clear();
+   }
++  if (software_resource_pool_) {
++    software_resource_pool_->Clear();
++  }
++  software_resource_pool_.reset();
++  software_sii_provider_.reset();
++  front_buffer_shared_image_ = nullptr;
++  front_buffer_sync_token_ = gpu::SyncToken();
+ 
+   client_ = nullptr;
+   neutered_ = true;
+@@ -319,21 +330,125 @@ WebGPUSwapBufferProvider::ExportCurrentSharedImage(
+   return shared_image;
+ }
+ 
++scoped_refptr<gpu::ClientImage>
++WebGPUSwapBufferProvider::CreateOrRecycleSoftwareResource(
++    const gfx::Size& size,
++    const gfx::ColorSpace& color_space) {
++  auto* sii_provider = SharedGpuContext::SharedImageInterfaceProvider();
++  if (!sii_provider) {
++    return nullptr;
++  }
++  auto* shared_image_interface = sii_provider->SharedImageInterface();
++  if (!shared_image_interface) {
++    return nullptr;
++  }
++  gpu::ImageInfo info(size, viz::SinglePlaneFormat::kBGRA_8888,
++                      gpu::SHARED_IMAGE_USAGE_CPU_WRITE_ONLY, color_space,
++                      kTopLeft_GrSurfaceOrigin, kPremul_SkAlphaType,
++                      std::nullopt, true);
++  if (software_sii_provider_.get() != sii_provider ||
++      !software_resource_pool_) {
++    software_resource_pool_.reset();
++    software_sii_provider_ = sii_provider->GetWeakPtr();
++    software_resource_pool_ = gpu::SharedImagePool<>::Create(
++        info, shared_image_interface, "WebGPUSwapBufferBitmap",
++        kMaxSoftwarePoolSize);
++  } else if (software_resource_pool_->GetImageInfo() != info) {
++    software_resource_pool_->Reconfigure(info);
++  }
++  return software_resource_pool_->GetImage();
++}
++
++scoped_refptr<gpu::ClientSharedImage>
++WebGPUSwapBufferProvider::ExportCurrentSharedImageForCompositor(
++    gpu::SyncToken& sync_token,
++    viz::ReleaseCallback* out_release_callback) {
++  if (SharedGpuContext::IsGpuCompositingEnabled()) {
++    return ExportCurrentSharedImage(sync_token, out_release_callback);
++  }
++
++  gpu::SyncToken gpu_sync_token;
++  viz::ReleaseCallback gpu_release_callback;
++  scoped_refptr<gpu::ClientSharedImage> gpu_shared_image =
++      ExportCurrentSharedImage(gpu_sync_token, &gpu_release_callback);
++  if (!gpu_shared_image) {
++    return nullptr;
++  }
++
++  base::WeakPtr<WebGraphicsContext3DProviderWrapper> shared_context_wrapper =
++      SharedGpuContext::ContextProviderWrapper();
++  gpu::raster::RasterInterface* ri =
++      shared_context_wrapper
++          ? shared_context_wrapper->ContextProvider().RasterInterface()
++          : nullptr;
++  if (!ri || shared_context_wrapper->ContextProvider().IsContextLost()) {
++    std::move(gpu_release_callback).Run(gpu_sync_token, false);
++    return nullptr;
++  }
++
++  const gfx::Size size = gpu_shared_image->size();
++  scoped_refptr<gpu::ClientImage> software_resource =
++      CreateOrRecycleSoftwareResource(size, gpu_shared_image->color_space());
++  if (!software_resource || !software_resource->GetSharedImage()) {
++    std::move(gpu_release_callback).Run(gpu_sync_token, false);
++    return nullptr;
++  }
++
++  auto mapping = software_resource->GetSharedImage()->Map();
++  if (!mapping) {
++    std::move(gpu_release_callback).Run(gpu_sync_token, false);
++    return nullptr;
++  }
++
++  ri->WaitSyncTokenCHROMIUM(gpu_sync_token.GetConstData());
++  SkImageInfo dst_info =
++      SkImageInfo::Make(size.width(), size.height(), kBGRA_8888_SkColorType,
++                        kPremul_SkAlphaType,
++                        gpu_shared_image->color_space().ToSkColorSpace());
++  bool read_ok = ri->ReadbackImagePixels(
++      gpu_shared_image->mailbox(), size, dst_info,
++      static_cast<GLuint>(mapping->Stride(0)), 0, 0, 0,
++      mapping->GetMemoryForPlane(0).data());
++  mapping.reset();
++
++  gpu::SyncToken readback_sync_token;
++  ri->GenUnverifiedSyncTokenCHROMIUM(readback_sync_token.GetData());
++  front_buffer_shared_image_ = gpu_shared_image;
++  front_buffer_sync_token_ = readback_sync_token;
++  std::move(gpu_release_callback).Run(readback_sync_token, false);
++
++  if (!read_ok) {
++    software_resource_pool_->ReleaseImage(std::move(software_resource));
++    return nullptr;
++  }
++
++  scoped_refptr<gpu::ClientSharedImage> out_shared_image =
++      software_resource->GetSharedImage();
++  sync_token = software_resource->GetSyncToken();
++  *out_release_callback = ConvertToBaseOnceCallback(CrossThreadBindOnce(
++      &WebGPUSwapBufferProvider::MailboxReleasedSoftware,
++      weak_ptr_factory_.GetWeakPtr(), base::PlatformThread::CurrentRef(),
++      std::move(software_resource)));
++  return out_shared_image;
++}
++
+ bool WebGPUSwapBufferProvider::PrepareTransferableResource(
+     viz::TransferableResource* out_resource,
+     viz::ReleaseCallback* out_release_callback) {
++  const bool gpu_compositing = SharedGpuContext::IsGpuCompositingEnabled();
+   gpu::SyncToken sync_token;
+ 
+   scoped_refptr<gpu::ClientSharedImage> shared_image =
+-      ExportCurrentSharedImage(sync_token, out_release_callback);
++      ExportCurrentSharedImageForCompositor(sync_token, out_release_callback);
+   if (!shared_image) {
+     return false;
+   }
+ 
+-  front_buffer_shared_image_ = shared_image;
+-  front_buffer_sync_token_ = sync_token;
++  if (gpu_compositing) {
++    front_buffer_shared_image_ = shared_image;
++    front_buffer_sync_token_ = sync_token;
++  }
+ 
+-  // Populate the output resource.
+   *out_resource = viz::TransferableResource::Make(
+       shared_image,
+       viz::TransferableResource::ResourceSource::kWebGPUSwapBuffer, sync_token);
+@@ -416,6 +531,23 @@ void WebGPUSwapBufferProvider::MailboxReleased(
+   }
+ }
+ 
++void WebGPUSwapBufferProvider::MailboxReleasedSoftware(
++    base::WeakPtr<WebGPUSwapBufferProvider> provider,
++    base::PlatformThreadRef thread_ref,
++    scoped_refptr<gpu::ClientImage> software_resource,
++    const gpu::SyncToken& sync_token,
++    bool lost_resource) {
++  software_resource->SetReleaseSyncToken(sync_token);
++  if (lost_resource) {
++    return;
++  }
++  CHECK_EQ(thread_ref, base::PlatformThread::CurrentRef());
++  if (provider && !provider->neutered_ && provider->software_resource_pool_) {
++    provider->software_resource_pool_->ReleaseImage(
++        std::move(software_resource));
++  }
++}
++
+ WebGPUSwapBufferProvider::SwapBuffer::SwapBuffer(
+     scoped_refptr<gpu::ClientSharedImage> shared_image)
+     : ClientImage(std::move(shared_image)) {}

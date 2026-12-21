@@ -1,0 +1,21 @@
+diff --git a/chrome/browser/gpu/gpu_mode_manager.h b/chrome/browser/gpu/gpu_mode_manager.h
+index 78104cd461584b11149cafd2b31bc6533776ab41..7bcfa1f381a03a7b2a078c2a9c452df9b6fb8fed 100644
+--- a/chrome/browser/gpu/gpu_mode_manager.h
++++ b/chrome/browser/gpu/gpu_mode_manager.h
+@@ -21,13 +21,16 @@ class GpuModeManager {
+   ~GpuModeManager();
+ 
+   bool initial_gpu_mode_pref() const;
++  bool initial_low_vram_mode_pref() const;
+ 
+  private:
+   static bool IsGpuModePrefEnabled();
++  static bool IsLowVramModePrefEnabled();
+ 
+   PrefChangeRegistrar pref_registrar_;
+ 
+   bool initial_gpu_mode_pref_;
++  bool initial_low_vram_mode_pref_;
+ };
+ 
+ #endif  // CHROME_BROWSER_GPU_GPU_MODE_MANAGER_H_

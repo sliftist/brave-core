@@ -1,0 +1,14 @@
+diff --git a/content/browser/browser_main_loop.cc b/content/browser/browser_main_loop.cc
+index 654641b4e76e69a522fe6e7ad834d8d30296b17b..5861b706bd969f9f5668fa550b3bb91efb0742a2 100644
+--- a/content/browser/browser_main_loop.cc
++++ b/content/browser/browser_main_loop.cc
+@@ -1486,7 +1486,8 @@ void BrowserMainLoop::PostCreateThreadsImpl() {
+   establish_gpu_channel = true;
+   if (parsed_command_line_->HasSwitch(switches::kDisableGpu) ||
+       parsed_command_line_->HasSwitch(switches::kDisableGpuCompositing) ||
+-      parsed_command_line_->HasSwitch(switches::kDisableGpuEarlyInit)) {
++      parsed_command_line_->HasSwitch(switches::kDisableGpuEarlyInit) ||
++      GpuDataManagerImpl::GetInstance()->IsGpuCompositingDisabled()) {
+     establish_gpu_channel = always_uses_gpu = false;
+   }
+ 

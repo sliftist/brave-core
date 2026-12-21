@@ -14,6 +14,8 @@ namespace webui {
 int CurrentChannelLogoResourceId() {
 #if !BUILDFLAG(IS_ANDROID)
   switch (chrome::GetChannel()) {
+    case version_info::Channel::STABLE:
+      return IDR_PRODUCT_LOGO_32;
 #if defined(OFFICIAL_BUILD)
     case version_info::Channel::CANARY:
       return IDR_PRODUCT_LOGO_32_CANARY;
@@ -21,14 +23,11 @@ int CurrentChannelLogoResourceId() {
       return IDR_PRODUCT_LOGO_32_DEV;
     case version_info::Channel::BETA:
       return IDR_PRODUCT_LOGO_32_BETA;
-    case version_info::Channel::STABLE:
-      return IDR_PRODUCT_LOGO_32;
 #else
     case version_info::Channel::CANARY:
     case version_info::Channel::DEV:
     case version_info::Channel::BETA:
-    case version_info::Channel::STABLE:
-      NOTREACHED();
+      return IDR_PRODUCT_LOGO_32_DEVELOPMENT;
 #endif
     case version_info::Channel::UNKNOWN:
       return IDR_PRODUCT_LOGO_32_DEVELOPMENT;

@@ -447,6 +447,9 @@ const PrefsUtil::TypedPrefMap& BravePrefsUtil::GetAllowlistedKeys() {
       settings_api::PrefType::kBoolean;
 #endif
 
+  (*s_brave_allowlist)[::prefs::kHardwareAccelerationLowVramModeEnabled] =
+      settings_api::PrefType::kBoolean;
+
   return *s_brave_allowlist;
 }
 

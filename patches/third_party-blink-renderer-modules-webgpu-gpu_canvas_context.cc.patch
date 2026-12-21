@@ -1,0 +1,46 @@
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc b/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc
+index 72e633a3010d9d304b9000ca2eb924d69fbb05c4..26890989e2ac7db3d3f3d60731ef5f3124c234f1 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc
+@@ -242,21 +242,15 @@ GPUCanvasContext::GetOrCreateCanvasNon2DResourceProvider() {
+   auto* provider = resource_provider_.get();
+   if (!provider && !did_fail_to_create_resource_provider_) {
+     if (Host()->IsValidImageSize()) {
+-      if (SharedGpuContext::IsGpuCompositingEnabled()) {
+-        // This code path could be used for compositing so add the necessary
+-        // shared image usage flags. Export from WebGPU into a static bitmap
+-        // image in PaintRenderingResultsToSnapshot() happens via the WebGPU
+-        // interface, so WEBGPU_READ and WEBGPU_WRITE usage are also needed.
+-        resource_provider_ = CanvasNon2DResourceProvider::Create(
+-            Host()->Size(), GetSharedImageFormat(), GetAlphaType(),
+-            GetColorSpace(), swap_buffers_->GetHDRMetadata(),
+-            SharedGpuContext::ContextProviderWrapper(),
+-            swap_buffers_->GetSharedImageUsagesForDisplay() |
+-                gpu::SHARED_IMAGE_USAGE_WEBGPU_READ |
+-                gpu::SHARED_IMAGE_USAGE_WEBGPU_WRITE,
+-            blink::BindOnce(&CanvasRenderingContextHost::NotifyGpuContextLost,
+-                            WrapWeakPersistent(Host())));
+-      }
++      resource_provider_ = CanvasNon2DResourceProvider::Create(
++          Host()->Size(), GetSharedImageFormat(), GetAlphaType(),
++          GetColorSpace(), swap_buffers_->GetHDRMetadata(),
++          SharedGpuContext::ContextProviderWrapper(),
++          swap_buffers_->GetSharedImageUsagesForDisplay() |
++              gpu::SHARED_IMAGE_USAGE_WEBGPU_READ |
++              gpu::SHARED_IMAGE_USAGE_WEBGPU_WRITE,
++          blink::BindOnce(&CanvasRenderingContextHost::NotifyGpuContextLost,
++                          WrapWeakPersistent(Host())));
+       Host()->UpdateMemoryUsage();
+       provider = resource_provider_.get();
+     }
+@@ -354,8 +348,8 @@ scoped_refptr<ExportedCanvasResource> GPUCanvasContext::GetResourceForPushFrame(
+ 
+   gpu::SyncToken sync_token;
+   viz::ReleaseCallback release_callback;
+-  auto client_si =
+-      swap_buffers_->ExportCurrentSharedImage(sync_token, &release_callback);
++  auto client_si = swap_buffers_->ExportCurrentSharedImageForCompositor(
++      sync_token, &release_callback);
+   if (!client_si) {
+     return nullptr;
+   }

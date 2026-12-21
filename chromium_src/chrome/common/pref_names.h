@@ -14,6 +14,8 @@ namespace prefs {
 // about whether or not to override actual DNS state will be made in
 // stub_resolver_config_reader.
 inline constexpr char kBraveVpnDnsConfig[] = "brave.brave_vpn.dns_config";
+inline constexpr char kHardwareAccelerationLowVramModeEnabled[] =
+    "hardware_acceleration_mode.low_vram";
 
 #if defined(TOOLKIT_VIEWS)
 // Whether to show the share menu on the location bar.

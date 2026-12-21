@@ -1,0 +1,15 @@
+diff --git a/content/public/browser/gpu_data_manager.h b/content/public/browser/gpu_data_manager.h
+index 1ebd6bd4ac698eddc5f8f857091cfc3eb1865f48..1297bca3138e9593d4257408bee60c5f9875f848 100644
+--- a/content/public/browser/gpu_data_manager.h
++++ b/content/public/browser/gpu_data_manager.h
+@@ -72,6 +72,10 @@ class GpuDataManager {
+   // Whether a GPU is in use (as opposed to a software renderer).
+   virtual bool HardwareAccelerationEnabled() = 0;
+ 
++  virtual bool IsGpuCompositingDisabled() const = 0;
++
++  virtual void SetGpuCompositingDisabled() = 0;
++
+   // Whether a GPU is being used for UI rasterization.
+   virtual bool IsGpuRasterizationForUIEnabled() = 0;
+ 

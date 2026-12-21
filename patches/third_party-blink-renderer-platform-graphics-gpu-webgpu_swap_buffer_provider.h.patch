@@ -1,0 +1,51 @@
+diff --git a/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.h b/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.h
+index 68d4b070c866cfe9e2a8e305da3a8b4ae47adc49..1c660ccc526fd43c720d1335b37840a6015f8f13 100644
+--- a/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.h
++++ b/third_party/blink/renderer/platform/graphics/gpu/webgpu_swap_buffer_provider.h
+@@ -15,6 +15,7 @@
+ #include "gpu/command_buffer/common/mailbox.h"
+ #include "gpu/command_buffer/common/shared_image_usage.h"
+ #include "gpu/command_buffer/common/sync_token.h"
++#include "third_party/blink/public/platform/web_graphics_shared_image_interface_provider.h"
+ #include "third_party/blink/renderer/platform/graphics/gpu/dawn_control_client_holder.h"
+ #include "third_party/blink/renderer/platform/graphics/gpu/webgpu_mailbox_texture.h"
+ #include "third_party/blink/renderer/platform/graphics/graphics_types_3d.h"
+@@ -137,6 +138,10 @@ class PLATFORM_EXPORT WebGPUSwapBufferProvider
+       gpu::SyncToken& sync_token,
+       viz::ReleaseCallback* out_release_callback);
+ 
++  scoped_refptr<gpu::ClientSharedImage> ExportCurrentSharedImageForCompositor(
++      gpu::SyncToken& sync_token,
++      viz::ReleaseCallback* out_release_callback);
++
+   gpu::Mailbox GetCurrentMailboxForTesting() const;
+ 
+  private:
+@@ -158,6 +163,17 @@ class PLATFORM_EXPORT WebGPUSwapBufferProvider
+                               const gpu::SyncToken& sync_token,
+                               bool lost_resource);
+ 
++  static void MailboxReleasedSoftware(
++      base::WeakPtr<WebGPUSwapBufferProvider> provider,
++      base::PlatformThreadRef thread_ref,
++      scoped_refptr<gpu::ClientImage> software_resource,
++      const gpu::SyncToken& sync_token,
++      bool lost_resource);
++
++  scoped_refptr<gpu::ClientImage> CreateOrRecycleSoftwareResource(
++      const gfx::Size& size,
++      const gfx::ColorSpace& color_space);
++
+   // This method will dissociate current Dawn Texture (produced by
+   // GetNewTexture()) from the mailbox so that the mailbox can be used by other
+   // components (Compositor/Skia).
+@@ -187,6 +203,9 @@ class PLATFORM_EXPORT WebGPUSwapBufferProvider
+   scoped_refptr<gpu::ClientSharedImage> front_buffer_shared_image_;
+   gpu::SyncToken front_buffer_sync_token_;
+ 
++  base::WeakPtr<WebGraphicsSharedImageInterfaceProvider> software_sii_provider_;
++  std::unique_ptr<gpu::SharedImagePool<>> software_resource_pool_;
++
+   base::WeakPtrFactory<WebGPUSwapBufferProvider> weak_ptr_factory_{this};
+ };
+ 

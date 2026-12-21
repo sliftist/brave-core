@@ -24,6 +24,25 @@ mangle((root) => {
   // margin centering it applies.
   section.classList.remove('cr-centered-card-container')
 
+  const hardwareAcceleration = root.querySelector('#hardwareAcceleration')
+  if (!hardwareAcceleration) {
+    throw new Error(
+      `[Settings] System page: couldn't find #hardwareAcceleration`)
+  }
+  hardwareAcceleration.insertAdjacentHTML(
+    'afterend',
+    `<div class="hr"></div>
+     <settings-toggle-button id="lowVramMode"
+         pref-key="hardware_acceleration_mode.low_vram"
+         label="$i18n{lowVramModeLabel}"
+         ?disabled="\${!this.gpuEnabledForLowVramPref_?.value}">
+       \${this.shouldShowLowVramRestart_() ? html\`
+         <cr-button @click="\${this.onRestartClick_}" slot="more-actions">
+           $i18n{restart}
+         </cr-button>
+       \` : ''}
+     </settings-toggle-button>`)
+
   section.insertAdjacentHTML(
     'afterbegin',
     `<cr-link-row id="shortcutsButton" class="hr"

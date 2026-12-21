@@ -44,6 +44,7 @@
 #include "brave/ui/webui/custom_profile_image/buildflags/buildflags.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/gpu/gpu_mode_manager.h"
 #include "chrome/browser/media/router/media_router_feature.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/pref_names.h"
@@ -1586,6 +1587,12 @@ void BraveAddLocalizedStrings(content::WebUIDataSource* html_source,
   html_source->AddString("bravePlaylistCacheByDefaultSubLabel",
                          l10n_util::GetStringUTF16(
                              IDS_SETTINGS_PLAYLIST_CACHE_BY_DEFAULT_SUB_LABEL));
+  html_source->AddString(
+      "lowVramModeLabel",
+      "Minimize VRAM usage (only use GPU for 3D and shaders)");
+  html_source->AddBoolean(
+      "lowVramModeEnabledAtStartup",
+      g_browser_process->gpu_mode_manager()->initial_low_vram_mode_pref());
 }
 
 }  // namespace settings
