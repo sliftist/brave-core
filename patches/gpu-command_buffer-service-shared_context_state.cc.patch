@@ -1,5 +1,5 @@
 diff --git a/gpu/command_buffer/service/shared_context_state.cc b/gpu/command_buffer/service/shared_context_state.cc
-index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..4fcc40e053e88e9df418e726e251374f63271823 100644
+index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..95c756bcf45a76b9d7938b981785fe38181ffa1e 100644
 --- a/gpu/command_buffer/service/shared_context_state.cc
 +++ b/gpu/command_buffer/service/shared_context_state.cc
 @@ -65,6 +65,7 @@
@@ -10,18 +10,30 @@ index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..4fcc40e053e88e9df418e726e251374f
  #include "gpu/vulkan/vulkan_implementation.h"
  #include "gpu/vulkan/vulkan_util.h"
  
-@@ -887,13 +888,80 @@ bool SharedContextState::FlushAndSubmit(bool sync_to_cpu) {
+@@ -887,13 +888,107 @@ bool SharedContextState::FlushAndSubmit(bool sync_to_cpu) {
                                            : skgpu::graphite::SyncToCpu::kNo);
      return flush_succeeded;
    } else if (gr_context()) {
 -    return gr_context()
 -        ->flushAndSubmit(sync_to_cpu ? GrSyncCpu::kYes : GrSyncCpu::kNo)
 -        .fSuccess;
++    gl::GLContext* prev_context = nullptr;
++    scoped_refptr<gl::GLSurface> prev_surface;
++    if (IsUsingGL() && !IsCurrent(nullptr, true)) {
++      prev_context = gl::GLContext::GetCurrent();
++      prev_surface = gl::GLSurface::GetCurrent();
++      if (!MakeCurrent(nullptr, true)) {
++        return false;
++      }
++    }
 +    GrFlushInfo flush_info;
 +    gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
 +    GrDirectContext::FlushResult result = gr_context()->flush(flush_info);
 +    result.fSuccess &=
 +        gr_context()->submit(sync_to_cpu ? GrSyncCpu::kYes : GrSyncCpu::kNo);
++    if (prev_context && prev_surface) {
++      prev_context->MakeCurrent(prev_surface.get());
++    }
 +    return result.fSuccess;
    }
    return true;
@@ -38,18 +50,25 @@ index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..4fcc40e053e88e9df418e726e251374f
 +    return;
 +  }
 +  if (gr_context()) {
-+    if (IsUsingGL() && !gl::GLContext::GetCurrent() &&
-+        !MakeCurrent(nullptr, true)) {
-+      return;
++    gl::GLContext* prev_context = nullptr;
++    scoped_refptr<gl::GLSurface> prev_surface;
++    if (IsUsingGL() && !IsCurrent(nullptr, true)) {
++      prev_context = gl::GLContext::GetCurrent();
++      prev_surface = gl::GLSurface::GetCurrent();
++      if (!MakeCurrent(nullptr, true)) {
++        return;
++      }
 +    }
 +    gr_context()->checkAsyncWorkCompletion();
-+    if (!fence_helper->HasUnfencedCleanupTasks()) {
-+      return;
++    if (fence_helper->HasUnfencedCleanupTasks()) {
++      GrFlushInfo flush_info;
++      gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
++      gr_context()->flush(flush_info);
++      gr_context()->submit(GrSyncCpu::kNo);
 +    }
-+    GrFlushInfo flush_info;
-+    gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
-+    gr_context()->flush(flush_info);
-+    gr_context()->submit(GrSyncCpu::kNo);
++    if (prev_context && prev_surface) {
++      prev_context->MakeCurrent(prev_surface.get());
++    }
 +    return;
 +  }
 +  fence_helper->ProcessCleanupTasks();
@@ -71,9 +90,14 @@ index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..4fcc40e053e88e9df418e726e251374f
 +    return;
 +  }
 +  if (gr_context()) {
-+    if (IsUsingGL() && !gl::GLContext::GetCurrent() &&
-+        !MakeCurrent(nullptr, true)) {
-+      return;
++    gl::GLContext* prev_context = nullptr;
++    scoped_refptr<gl::GLSurface> prev_surface;
++    if (IsUsingGL() && !IsCurrent(nullptr, true)) {
++      prev_context = gl::GLContext::GetCurrent();
++      prev_surface = gl::GLSurface::GetCurrent();
++      if (!MakeCurrent(nullptr, true)) {
++        return;
++      }
 +    }
 +    gr_context()->checkAsyncWorkCompletion();
 +    if (fence_helper->HasUnfencedCleanupTasks()) {
@@ -81,6 +105,9 @@ index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..4fcc40e053e88e9df418e726e251374f
 +      gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
 +      gr_context()->flush(flush_info);
 +      gr_context()->submit(GrSyncCpu::kNo);
++    }
++    if (prev_context && prev_surface) {
++      prev_context->MakeCurrent(prev_surface.get());
 +    }
 +    return;
 +  }

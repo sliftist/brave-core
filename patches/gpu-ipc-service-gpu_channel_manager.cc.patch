@@ -1,8 +1,8 @@
 diff --git a/gpu/ipc/service/gpu_channel_manager.cc b/gpu/ipc/service/gpu_channel_manager.cc
-index 7e3abffe479ad83cba34742d01afe4df8cc33172..ab3dc2a54fc1e72eea2c2e339187abe72134fc0e 100644
+index 7e3abffe479ad83cba34742d01afe4df8cc33172..1d46161d43a2f6ba1b3a88e72d0abb84be855003 100644
 --- a/gpu/ipc/service/gpu_channel_manager.cc
 +++ b/gpu/ipc/service/gpu_channel_manager.cc
-@@ -855,18 +855,13 @@ void GpuChannelManager::PerformImmediateCleanup() {
+@@ -855,18 +855,14 @@ void GpuChannelManager::PerformImmediateCleanup() {
    }
  
  #if BUILDFLAG(ENABLE_VULKAN)
@@ -12,7 +12,8 @@ index 7e3abffe479ad83cba34742d01afe4df8cc33172..ab3dc2a54fc1e72eea2c2e339187abe7
 -
 -    DCHECK(vulkan_context_provider_);
 +  if (vulkan_context_provider_) {
-+    if (shared_context_state_->IsUsingGL() && !gl::GLContext::GetCurrent()) {
++    if (shared_context_state_->IsUsingGL() &&
++        !shared_context_state_->IsCurrent(nullptr, true)) {
 +      shared_context_state_->MakeCurrent(nullptr, true);
 +    }
 +    shared_context_state_->FlushAndSubmit(true);

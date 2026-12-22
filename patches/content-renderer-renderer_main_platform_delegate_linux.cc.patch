@@ -1,0 +1,12 @@
+diff --git a/content/renderer/renderer_main_platform_delegate_linux.cc b/content/renderer/renderer_main_platform_delegate_linux.cc
+index b2727a10e64795346dba4a78538d9c7520623683..288d95b6a523f2e80a9ca565b4ec56cfd7909ae6 100644
+--- a/content/renderer/renderer_main_platform_delegate_linux.cc
++++ b/content/renderer/renderer_main_platform_delegate_linux.cc
+@@ -25,6 +25,7 @@ RendererMainPlatformDelegate::~RendererMainPlatformDelegate() {
+ }
+ 
+ void RendererMainPlatformDelegate::PlatformInitialize() {
++  base::IncreaseFdLimitTo(65536);
+ }
+ 
+ void RendererMainPlatformDelegate::PlatformUninitialize() {
