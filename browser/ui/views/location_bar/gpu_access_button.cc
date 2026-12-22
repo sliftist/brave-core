@@ -6,13 +6,17 @@
 #include "brave/browser/ui/views/location_bar/gpu_access_button.h"
 
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 #include "base/strings/strcat.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/time/time.h"
 #include "brave/browser/gpu_access/gpu_access.h"
+#include "content/public/browser/gpu_data_manager.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -31,6 +35,25 @@ constexpr auto kPadding = gfx::Insets::VH(2, 8);
 constexpr SkColor kBlockedColor = SkColorSetRGB(0xFF, 0x6D, 0x00);
 constexpr SkColor kFlashColor = SkColorSetRGB(0xFF, 0xF1, 0x00);
 constexpr SkColor kAllowedColor = SkColorSetRGB(0x2E, 0x7D, 0x32);
+
+std::u16string_view GetRequestLabel(content::GpuAccessRequest request) {
+  switch (request) {
+    case content::GpuAccessRequest::kQueryVideo:
+      return u"";
+    case content::GpuAccessRequest::kWebGL:
+      return u"WebGL";
+    case content::GpuAccessRequest::kWebGPU:
+      return u"WebGPU";
+    case content::GpuAccessRequest::kVideoPlayback:
+      return u"video playback";
+    case content::GpuAccessRequest::kVideoDecoding:
+      return u"video decoding (WebCodecs)";
+    case content::GpuAccessRequest::kVideoEncoding:
+      return u"video encoding (WebCodecs)";
+    case content::GpuAccessRequest::kVideoCall:
+      return u"video call (WebRTC)";
+  }
+}
 
 }  // namespace
 
@@ -67,7 +90,12 @@ void GpuAccessButton::Update() {
   const std::u16string text =
       allowed_ ? base::StrCat({u"Stop ", site, u" from using the GPU"})
                : base::StrCat({u"Let ", site, u" use the GPU"});
-  SetTooltipText(text);
+  std::vector<std::u16string_view> requests;
+  for (content::GpuAccessRequest request : access->requests()) {
+    requests.push_back(GetRequestLabel(request));
+  }
+  SetTooltipText(base::StrCat(
+      {text, u"\nAsked for: ", base::JoinString(requests, u", ")}));
   GetViewAccessibility().SetName(text);
 
   if (allowed_) {

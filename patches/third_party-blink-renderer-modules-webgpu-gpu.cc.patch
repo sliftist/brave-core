@@ -1,0 +1,14 @@
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu.cc b/third_party/blink/renderer/modules/webgpu/gpu.cc
+index 74daeb175a01ce3a010cfd70b409445df5a92fb7..c38eb1512e977ad01f5362b36b0dbc628a1687d8 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu.cc
+@@ -232,7 +232,8 @@ std::unique_ptr<WebGraphicsContext3DProvider> CheckContextProvider(
+   mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
+   Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
+       gpu_data_manager.BindNewPipeAndPassReceiver());
+-  gpu_data_manager->Are3DAPIsBlockedForUrl(url, &blocked);
++  gpu_data_manager->Are3DAPIsBlockedForUrl(
++      url, mojom::blink::GpuFeature::kWebGPU, &blocked);
+   if (blocked) {
+     return nullptr;
+   }

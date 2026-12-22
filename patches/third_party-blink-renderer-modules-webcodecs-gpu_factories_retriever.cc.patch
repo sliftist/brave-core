@@ -1,23 +1,27 @@
 diff --git a/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.cc b/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.cc
-index e829dea84d5e261d6c480d209d7bedb14690d337..fbf979c92ec80a57960f8e1f1e077a9bc848bdac 100644
+index e829dea84d5e261d6c480d209d7bedb14690d337..40395515aa4b028c966732ca128324f8bb0157ba 100644
 --- a/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.cc
 +++ b/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.cc
-@@ -6,6 +6,8 @@
+@@ -5,7 +5,10 @@
+ #include "third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.h"
  
  #include "media/video/gpu_video_accelerator_factories.h"
++#include "third_party/blink/public/mojom/gpu/gpu.mojom-blink.h"
  #include "third_party/blink/public/platform/platform.h"
 +#include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
 +#include "third_party/blink/renderer/platform/weborigin/kurl.h"
  #include "third_party/blink/renderer/platform/scheduler/public/main_thread.h"
  #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
  #include "third_party/blink/renderer/platform/wtf/functional.h"
-@@ -40,6 +42,13 @@ void RetrieveGpuFactories(OutputCB result_callback) {
+@@ -40,6 +43,15 @@ void RetrieveGpuFactories(OutputCB result_callback) {
            ConvertToBaseOnceCallback(std::move(result_callback)));
  }
  
-+bool IsGpuVideoAllowed(const KURL& url, GpuVideoIntent intent) {
++bool IsGpuVideoAllowed(const KURL& url,
++                       GpuVideoIntent intent,
++                       mojom::blink::GpuFeature feature) {
 +  if (intent == GpuVideoIntent::kUse) {
-+    SharedGpuContext::NotifyHardwareVideoWanted(url);
++    SharedGpuContext::NotifyHardwareVideoWanted(url, feature);
 +  }
 +  return SharedGpuContext::IsHardwareVideoAllowed(url);
 +}
@@ -25,7 +29,7 @@ index e829dea84d5e261d6c480d209d7bedb14690d337..fbf979c92ec80a57960f8e1f1e077a9b
  void OnSupportKnown(OutputCB result_cb,
                      media::GpuVideoAcceleratorFactories* factories) {
    std::move(result_cb).Run(factories);
-@@ -47,7 +56,14 @@ void OnSupportKnown(OutputCB result_cb,
+@@ -47,7 +59,15 @@ void OnSupportKnown(OutputCB result_cb,
  
  }  // namespace
  
@@ -33,7 +37,8 @@ index e829dea84d5e261d6c480d209d7bedb14690d337..fbf979c92ec80a57960f8e1f1e077a9b
 +void RetrieveGpuFactoriesWithKnownEncoderSupport(const KURL& url,
 +                                                 GpuVideoIntent intent,
 +                                                 OutputCB callback) {
-+  if (!IsGpuVideoAllowed(url, intent)) {
++  if (!IsGpuVideoAllowed(url, intent,
++                         mojom::blink::GpuFeature::kVideoEncoding)) {
 +    std::move(callback).Run(nullptr);
 +    return;
 +  }
@@ -41,7 +46,7 @@ index e829dea84d5e261d6c480d209d7bedb14690d337..fbf979c92ec80a57960f8e1f1e077a9b
    auto on_factories_received =
        [](OutputCB result_cb, media::GpuVideoAcceleratorFactories* factories) {
          if (!factories || factories->IsEncoderSupportKnown()) {
-@@ -65,7 +81,14 @@ void RetrieveGpuFactoriesWithKnownEncoderSupport(OutputCB callback) {
+@@ -65,7 +85,15 @@ void RetrieveGpuFactoriesWithKnownEncoderSupport(OutputCB callback) {
    RetrieveGpuFactories(std::move(factories_callback));
  }
  
@@ -49,7 +54,8 @@ index e829dea84d5e261d6c480d209d7bedb14690d337..fbf979c92ec80a57960f8e1f1e077a9b
 +void RetrieveGpuFactoriesWithKnownDecoderSupport(const KURL& url,
 +                                                 GpuVideoIntent intent,
 +                                                 OutputCB callback) {
-+  if (!IsGpuVideoAllowed(url, intent)) {
++  if (!IsGpuVideoAllowed(url, intent,
++                         mojom::blink::GpuFeature::kVideoDecoding)) {
 +    std::move(callback).Run(nullptr);
 +    return;
 +  }

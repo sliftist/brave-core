@@ -112,10 +112,16 @@ bool OnGpuAccessRequest(int render_process_id,
     const bool allowed =
         access ? access->allowed() : IsSiteAllowed(context, site);
     any_allowed |= allowed;
-    if (access || request == content::GpuAccessRequest::kQueryVideo) {
+    if (request == content::GpuAccessRequest::kQueryVideo) {
       continue;
     }
-    PageGpuAccess::CreateForCurrentDocument(main_frame, site, allowed);
+    if (!access) {
+      PageGpuAccess::CreateForCurrentDocument(main_frame, site, allowed);
+      access = PageGpuAccess::GetForCurrentDocument(main_frame);
+    }
+    if (!access->AddRequest(request)) {
+      continue;
+    }
     if (auto* web_contents =
             content::WebContents::FromRenderFrameHost(main_frame)) {
       GetChangedCallbacks().Notify(web_contents);
@@ -134,6 +140,10 @@ PageGpuAccess::PageGpuAccess(content::RenderFrameHost* render_frame_host,
       allowed_(allowed) {}
 
 PageGpuAccess::~PageGpuAccess() = default;
+
+bool PageGpuAccess::AddRequest(content::GpuAccessRequest request) {
+  return requests_.insert(request).second;
+}
 
 DOCUMENT_USER_DATA_KEY_IMPL(PageGpuAccess);
 

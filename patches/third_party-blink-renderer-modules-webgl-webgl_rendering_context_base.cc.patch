@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index afc98792b62968f98c3a5eb5349fae4672f46c44..2f2c09ead3fd54d72b4168d9a48d657b2f414d30 100644
+index afc98792b62968f98c3a5eb5349fae4672f46c44..0d03080863d6e35fec009adfaf1046144000d4f8 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -3808,6 +3808,7 @@ WebGLActiveInfo* WebGLRenderingContextBase::getActiveAttrib(
@@ -170,3 +170,14 @@ index afc98792b62968f98c3a5eb5349fae4672f46c44..2f2c09ead3fd54d72b4168d9a48d657b
    // Due to WebGL's same-origin restrictions, it is not possible to
    // taint the origin using the WebGL API.
    DCHECK(Host()->OriginClean());
+@@ -9200,8 +9221,8 @@ void WebGLRenderingContextBase::MaybeRestoreContext(TimerBase*) {
+     mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
+     Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
+         gpu_data_manager.BindNewPipeAndPassReceiver());
+-    gpu_data_manager->Are3DAPIsBlockedForUrl(canvas()->GetDocument().Url(),
+-                                             &blocked);
++    gpu_data_manager->Are3DAPIsBlockedForUrl(
++        canvas()->GetDocument().Url(), mojom::blink::GpuFeature::kWebGL, &blocked);
+     if (blocked) {
+       // Notify the canvas if it wasn't already. This has the side
+       // effect of scheduling a compositing update so the "sad canvas"

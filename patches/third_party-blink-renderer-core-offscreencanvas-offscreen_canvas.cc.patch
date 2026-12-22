@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
-index 5f1c6f5ed337a6bd39b1481689e6de9c37227d55..c5c456ec07d0caf767760a892adf8180443ab537 100644
+index 5f1c6f5ed337a6bd39b1481689e6de9c37227d55..73ada1550a79cddc78ccdff653efe42d2cb4a8e3 100644
 --- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
 +++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
 @@ -2,6 +2,9 @@
@@ -12,7 +12,7 @@ index 5f1c6f5ed337a6bd39b1481689e6de9c37227d55..c5c456ec07d0caf767760a892adf8180
  #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
  
  #include <memory>
-@@ -281,6 +284,15 @@ OffscreenCanvas* OffscreenCanvas::Create(ScriptState* script_state,
+@@ -281,6 +284,16 @@ OffscreenCanvas* OffscreenCanvas::Create(ScriptState* script_state,
        canvas_id);
  }
  
@@ -21,7 +21,8 @@ index 5f1c6f5ed337a6bd39b1481689e6de9c37227d55..c5c456ec07d0caf767760a892adf8180
 +  mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
 +  Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
 +      gpu_data_manager.BindNewPipeAndPassReceiver());
-+  gpu_data_manager->Are3DAPIsBlockedForUrl(GetExecutionContextUrl(), &blocked);
++  gpu_data_manager->Are3DAPIsBlockedForUrl(
++      GetExecutionContextUrl(), mojom::blink::GpuFeature::kWebGL, &blocked);
 +  return blocked;
 +}
 +

@@ -1,8 +1,16 @@
 diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
-index 5003edf3f902a7ff8cd52d5467539e8d6ba54b1b..9b7d6b8a00d4770ff7cdbf17d9827711f42bba0d 100644
+index 5003edf3f902a7ff8cd52d5467539e8d6ba54b1b..72291256a40b128e61138b77df5b042379034395 100644
 --- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
 +++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
-@@ -140,6 +140,7 @@
+@@ -56,6 +56,7 @@
+ #include "build/build_config.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/network/public/cpp/connection_allowlist.h"
++#include "third_party/blink/public/mojom/gpu/gpu.mojom-blink.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/public/platform/web_crypto_algorithm.h"
+@@ -140,6 +141,7 @@
  #include "third_party/blink/renderer/modules/peerconnection/rtc_void_request_promise_impl.h"
  #include "third_party/blink/renderer/modules/peerconnection/rtp_contributing_source_cache.h"
  #include "third_party/blink/renderer/modules/peerconnection/web_rtc_stats_report_callback_resolver.h"
@@ -10,12 +18,13 @@ index 5003edf3f902a7ff8cd52d5467539e8d6ba54b1b..9b7d6b8a00d4770ff7cdbf17d9827711
  #include "third_party/blink/renderer/platform/bindings/exception_code.h"
  #include "third_party/blink/renderer/platform/bindings/exception_state.h"
  #include "third_party/blink/renderer/platform/bindings/script_state.h"
-@@ -2469,6 +2470,9 @@ RTCRtpTransceiver* RTCPeerConnection::CreateOrUpdateTransceiver(
+@@ -2469,6 +2471,10 @@ RTCRtpTransceiver* RTCPeerConnection::CreateOrUpdateTransceiver(
                   MediaStreamSource::kTypeAudio)
                      ? "audio"
                      : "video";
 +  if (kind == "video") {
-+    SharedGpuContext::NotifyHardwareVideoWanted(GetExecutionContext()->Url());
++    SharedGpuContext::NotifyHardwareVideoWanted(
++        GetExecutionContext()->Url(), mojom::blink::GpuFeature::kVideoCall);
 +  }
    RTCRtpSender* sender =
        CreateOrUpdateSender(platform_transceiver->Sender(), kind);

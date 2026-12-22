@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc
-index 960c6d2392d313c1a270a91429d970d39e91ad96..e50b7c9cf8322de9ba675cf77bcef1b61d8322ed 100644
+index 960c6d2392d313c1a270a91429d970d39e91ad96..890880cd22245b7e6ca91c52648965aadd3c721b 100644
 --- a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc
 +++ b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc
 @@ -14,6 +14,9 @@
@@ -20,7 +20,7 @@ index 960c6d2392d313c1a270a91429d970d39e91ad96..e50b7c9cf8322de9ba675cf77bcef1b6
  #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
  
  namespace blink {
-@@ -37,6 +41,24 @@ SharedGpuContext* SharedGpuContext::GetInstanceForCurrentThread() {
+@@ -37,6 +41,26 @@ SharedGpuContext* SharedGpuContext::GetInstanceForCurrentThread() {
  
  SharedGpuContext::SharedGpuContext() = default;
  
@@ -35,11 +35,13 @@ index 960c6d2392d313c1a270a91429d970d39e91ad96..e50b7c9cf8322de9ba675cf77bcef1b6
 +}
 +
 +// static
-+void SharedGpuContext::NotifyHardwareVideoWanted(const KURL& url) {
++void SharedGpuContext::NotifyHardwareVideoWanted(
++    const KURL& url,
++    mojom::blink::GpuFeature feature) {
 +  mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
 +  Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
 +      gpu_data_manager.BindNewPipeAndPassReceiver());
-+  gpu_data_manager->NotifyHardwareVideoWanted(url);
++  gpu_data_manager->NotifyHardwareVideoWanted(url, feature);
 +}
 +
  // static

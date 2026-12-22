@@ -1,8 +1,16 @@
 diff --git a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
-index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..5c85a6a49203a70671916c23db4f9ac059385271 100644
+index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..83d8036ad8c034d3e0601aa4e839bf80006abc39 100644
 --- a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
 +++ b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
-@@ -19,6 +19,8 @@
+@@ -11,6 +11,7 @@
+ #include "base/memory/raw_ptr_exclusion.h"
+ #include "base/memory/weak_ptr.h"
+ #include "build/build_config.h"
++#include "third_party/blink/public/mojom/gpu/gpu.mojom-blink-forward.h"
+ #include "third_party/blink/public/platform/web_graphics_shared_image_interface_provider.h"
+ #include "third_party/blink/renderer/platform/graphics/web_graphics_context_3d_provider_wrapper.h"
+ #include "third_party/blink/renderer/platform/platform_export.h"
+@@ -19,6 +20,8 @@
  
  namespace blink {
  
@@ -11,12 +19,13 @@ index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..5c85a6a49203a70671916c23db4f9ac0
  class WebGraphicsContext3DProvider;
  
  // SharedGpuContext provides access to a thread-specific GPU context
-@@ -36,6 +38,8 @@ class PLATFORM_EXPORT SharedGpuContext {
+@@ -36,6 +39,9 @@ class PLATFORM_EXPORT SharedGpuContext {
    // needed and software-based resources should be given to the compositor
    // instead.
    static bool IsGpuCompositingEnabled();
 +  static bool IsHardwareVideoAllowed(const KURL& url);
-+  static void NotifyHardwareVideoWanted(const KURL& url);
++  static void NotifyHardwareVideoWanted(const KURL& url,
++                                        mojom::blink::GpuFeature feature);
    // May re-create context if context was lost
    static base::WeakPtr<WebGraphicsContext3DProviderWrapper>
    ContextProviderWrapper();

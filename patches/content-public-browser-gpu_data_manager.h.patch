@@ -1,5 +1,5 @@
 diff --git a/content/public/browser/gpu_data_manager.h b/content/public/browser/gpu_data_manager.h
-index 1ebd6bd4ac698eddc5f8f857091cfc3eb1865f48..0e13990edbb9192924e6cad083bcb1ed7f827821 100644
+index 1ebd6bd4ac698eddc5f8f857091cfc3eb1865f48..0b17ba68106949eb45cf5b512558656282c49a6c 100644
 --- a/content/public/browser/gpu_data_manager.h
 +++ b/content/public/browser/gpu_data_manager.h
 @@ -17,6 +17,8 @@ namespace base {
@@ -11,14 +11,18 @@ index 1ebd6bd4ac698eddc5f8f857091cfc3eb1865f48..0e13990edbb9192924e6cad083bcb1ed
  namespace gpu {
  struct GPUInfo;
  struct VideoMemoryUsageStats;
-@@ -31,6 +33,17 @@ enum GpuProcessKind {
+@@ -31,6 +33,21 @@ enum GpuProcessKind {
  
  class GpuDataManagerObserver;
  
 +enum class GpuAccessRequest {
-+  kUse3D,
 +  kQueryVideo,
-+  kUseVideo,
++  kWebGL,
++  kWebGPU,
++  kVideoPlayback,
++  kVideoDecoding,
++  kVideoEncoding,
++  kVideoCall,
 +};
 +
 +using GpuAccessCallback =
@@ -29,7 +33,7 @@ index 1ebd6bd4ac698eddc5f8f857091cfc3eb1865f48..0e13990edbb9192924e6cad083bcb1ed
  // This class is fully thread-safe.
  class GpuDataManager {
   public:
-@@ -42,6 +55,8 @@ class GpuDataManager {
+@@ -42,6 +59,8 @@ class GpuDataManager {
  
    CONTENT_EXPORT static bool Initialized();
  
@@ -38,7 +42,7 @@ index 1ebd6bd4ac698eddc5f8f857091cfc3eb1865f48..0e13990edbb9192924e6cad083bcb1ed
    virtual gpu::GPUInfo GetGPUInfo() = 0;
  
    virtual gpu::GpuFeatureStatus GetFeatureStatus(
-@@ -72,6 +87,10 @@ class GpuDataManager {
+@@ -72,6 +91,10 @@ class GpuDataManager {
    // Whether a GPU is in use (as opposed to a software renderer).
    virtual bool HardwareAccelerationEnabled() = 0;
  

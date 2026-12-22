@@ -9,7 +9,9 @@
 #include <string>
 
 #include "base/callback_list.h"
+#include "base/containers/flat_set.h"
 #include "content/public/browser/document_user_data.h"
+#include "content/public/browser/gpu_data_manager.h"
 
 class PrefRegistrySimple;
 
@@ -27,6 +29,10 @@ class PageGpuAccess : public content::DocumentUserData<PageGpuAccess> {
   bool allowed() const { return allowed_; }
   bool has_flashed() const { return has_flashed_; }
   void set_has_flashed() { has_flashed_ = true; }
+  const base::flat_set<content::GpuAccessRequest>& requests() const {
+    return requests_;
+  }
+  bool AddRequest(content::GpuAccessRequest request);
 
  private:
   friend content::DocumentUserData<PageGpuAccess>;
@@ -37,6 +43,7 @@ class PageGpuAccess : public content::DocumentUserData<PageGpuAccess> {
   const std::string site_;
   const bool allowed_;
   bool has_flashed_ = false;
+  base::flat_set<content::GpuAccessRequest> requests_;
 
   DOCUMENT_USER_DATA_KEY_DECL();
 };

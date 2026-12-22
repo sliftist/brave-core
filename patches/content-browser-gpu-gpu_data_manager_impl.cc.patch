@@ -1,5 +1,5 @@
 diff --git a/content/browser/gpu/gpu_data_manager_impl.cc b/content/browser/gpu/gpu_data_manager_impl.cc
-index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e8bac9e2f 100644
+index f5a66cd0f04110dade8536420466c3e4be065ef9..ddde194320297a9c9f55d9b1a6faedd0e0cb53e5 100644
 --- a/content/browser/gpu/gpu_data_manager_impl.cc
 +++ b/content/browser/gpu/gpu_data_manager_impl.cc
 @@ -7,6 +7,7 @@
@@ -10,13 +10,30 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
  #include "content/public/browser/browser_thread.h"
  #include "gpu/ipc/common/memory_stats.h"
  #include "mojo/public/cpp/bindings/receiver_set.h"
-@@ -17,6 +18,19 @@ namespace {
+@@ -17,6 +18,36 @@ namespace {
  
  bool g_initialized = false;
  
 +GpuAccessCallback& GetGpuAccessCallback() {
 +  static base::NoDestructor<GpuAccessCallback> callback;
 +  return *callback;
++}
++
++GpuAccessRequest ToGpuAccessRequest(blink::mojom::GpuFeature feature) {
++  switch (feature) {
++    case blink::mojom::GpuFeature::kWebGL:
++      return GpuAccessRequest::kWebGL;
++    case blink::mojom::GpuFeature::kWebGPU:
++      return GpuAccessRequest::kWebGPU;
++    case blink::mojom::GpuFeature::kVideoPlayback:
++      return GpuAccessRequest::kVideoPlayback;
++    case blink::mojom::GpuFeature::kVideoDecoding:
++      return GpuAccessRequest::kVideoDecoding;
++    case blink::mojom::GpuFeature::kVideoEncoding:
++      return GpuAccessRequest::kVideoEncoding;
++    case blink::mojom::GpuFeature::kVideoCall:
++      return GpuAccessRequest::kVideoCall;
++  }
 +}
 +
 +bool RequestGpuAccessOnUIThread(int render_process_id,
@@ -30,7 +47,7 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
  // Implementation of the Blink GpuDataManager interface to forward requests from
  // a renderer to the GpuDataManagerImpl.
  class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
-@@ -26,8 +40,9 @@ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
+@@ -26,13 +57,15 @@ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
    GpuDataManagerReceiver& operator=(const GpuDataManagerReceiver&) = delete;
    ~GpuDataManagerReceiver() override = default;
  
@@ -42,7 +59,13 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
    }
  
    // blink::mojom::GpuDataManager:
-@@ -40,12 +55,47 @@ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
+   void Are3DAPIsBlockedForUrl(
+       const GURL& url,
++      blink::mojom::GpuFeature feature,
+       Are3DAPIsBlockedForUrlCallback callback) override {
+     auto* manager = GpuDataManagerImpl::GetInstance();
+     if (!manager) {
+@@ -40,12 +73,48 @@ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
        return;
      }
  
@@ -58,7 +81,7 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
 +            FROM_HERE,
 +            base::BindOnce(&RequestGpuAccessOnUIThread,
 +                           receivers_.current_context(), url,
-+                           GpuAccessRequest::kUse3D),
++                           ToGpuAccessRequest(feature)),
 +            base::BindOnce(
 +                [](Are3DAPIsBlockedForUrlCallback callback, bool allowed) {
 +                  std::move(callback).Run(!allowed);
@@ -78,13 +101,14 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
 +            std::move(callback));
 +  }
 +
-+  void NotifyHardwareVideoWanted(const GURL& url) override {
++  void NotifyHardwareVideoWanted(const GURL& url,
++                                 blink::mojom::GpuFeature feature) override {
 +    GetUIThreadTaskRunner({base::TaskPriority::USER_VISIBLE})
 +        ->PostTask(FROM_HERE,
 +                   base::BindOnce(
 +                       base::IgnoreResult(&RequestGpuAccessOnUIThread),
 +                       receivers_.current_context(), url,
-+                       GpuAccessRequest::kUseVideo));
++                       ToGpuAccessRequest(feature)));
    }
  
   private:
@@ -93,7 +117,7 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
  };
  
  GpuDataManagerReceiver& GetGpuDataManagerReceiver() {
-@@ -60,6 +110,12 @@ GpuDataManager* GpuDataManager::GetInstance() {
+@@ -60,6 +129,12 @@ GpuDataManager* GpuDataManager::GetInstance() {
    return GpuDataManagerImpl::GetInstance();
  }
  
@@ -106,7 +130,7 @@ index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e
  // static
  bool GpuDataManager::Initialized() {
    return GpuDataManagerImpl::Initialized();
-@@ -420,11 +476,12 @@ bool GpuDataManagerImpl::IsGpuMemoryBufferNV12Supported() {
+@@ -420,11 +495,12 @@ bool GpuDataManagerImpl::IsGpuMemoryBufferNV12Supported() {
  
  // static
  void GpuDataManagerImpl::BindReceiver(

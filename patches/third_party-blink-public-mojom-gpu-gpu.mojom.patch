@@ -1,14 +1,32 @@
 diff --git a/third_party/blink/public/mojom/gpu/gpu.mojom b/third_party/blink/public/mojom/gpu/gpu.mojom
-index dfc608eaab23b4ad7916df1dde67b5e3d249e313..33722eda6c28a6a2e784f5922cf8fa8618ce77c9 100644
+index dfc608eaab23b4ad7916df1dde67b5e3d249e313..b4b3b44239880f38e12267029a4238fbb0be414d 100644
 --- a/third_party/blink/public/mojom/gpu/gpu.mojom
 +++ b/third_party/blink/public/mojom/gpu/gpu.mojom
-@@ -15,4 +15,9 @@ interface GpuDataManager {
+@@ -6,6 +6,15 @@ module blink.mojom;
+ 
+ import "url/mojom/url.mojom";
+ 
++enum GpuFeature {
++  kWebGL,
++  kWebGPU,
++  kVideoPlayback,
++  kVideoDecoding,
++  kVideoEncoding,
++  kVideoCall,
++};
++
+ // An interface used by frames to query the browser about tracked GPU state.
+ interface GpuDataManager {
+   // Asks whether or not `url` is allowed to use 3D APIs.
+@@ -14,5 +23,10 @@ interface GpuDataManager {
+   // currently not considered security-sensitive. As a temporary exception, pass
    // the URL rather than routing this method via the frame.
    [Sync]
-   Are3DAPIsBlockedForUrl(url.mojom.Url url) => (bool blocked);
+-  Are3DAPIsBlockedForUrl(url.mojom.Url url) => (bool blocked);
++  Are3DAPIsBlockedForUrl(url.mojom.Url url, GpuFeature feature) => (bool blocked);
 +
 +  [Sync]
 +  IsHardwareVideoAllowedForUrl(url.mojom.Url url) => (bool allowed);
 +
-+  NotifyHardwareVideoWanted(url.mojom.Url url);
++  NotifyHardwareVideoWanted(url.mojom.Url url, GpuFeature feature);
  };
