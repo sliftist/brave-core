@@ -36,6 +36,8 @@ inline constexpr char kThresholdQuery[] = "brave.stats.threshold_query";
 inline constexpr char kWeekOfInstallation[] =
     "brave.stats.week_of_installation";
 inline constexpr char kWidevineEnabled[] = "brave.widevine_opted_in";
+inline constexpr char kDisableInvasiveFeatures[] =
+    "brave.disable_invasive_features";
 inline constexpr char kAskEnableWidvine[] = "brave.ask_widevine_install";
 inline constexpr char kShowBookmarksButton[] = "brave.show_bookmarks_button";
 inline constexpr char kShowSidePanelButton[] = "brave.show_side_panel_button";

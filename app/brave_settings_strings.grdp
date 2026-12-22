@@ -832,6 +832,12 @@
     Disable non-proxied UDP
   </message>
   <!-- Push Messaging -->
+  <message name="IDS_SETTINGS_DISABLE_INVASIVE_FEATURES" desc="Label of the toggle that disables invasive web features">
+    Disable invasive features
+  </message>
+  <message name="IDS_SETTINGS_DISABLE_INVASIVE_FEATURES_DESC" desc="Lists the web features the toggle disables">
+    Sites can't stop you from leaving
+  </message>
   <message name="IDS_SETTINGS_PUSH_MESSAGING" desc="Select value">
     Use Google services for push messaging
   </message>

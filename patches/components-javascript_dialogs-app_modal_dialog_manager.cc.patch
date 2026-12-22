@@ -1,0 +1,35 @@
+diff --git a/components/javascript_dialogs/app_modal_dialog_manager.cc b/components/javascript_dialogs/app_modal_dialog_manager.cc
+index 6a809675ff79e5594adb163d3d4684b2c2153ed2..244409a4af61a229d14c0ea857974fb51b0f633f 100644
+--- a/components/javascript_dialogs/app_modal_dialog_manager.cc
++++ b/components/javascript_dialogs/app_modal_dialog_manager.cc
+@@ -13,13 +13,17 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/no_destructor.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "brave/components/constants/pref_names.h"
+ #include "build/build_config.h"
+ #include "components/javascript_dialogs/app_modal_dialog_manager_delegate.h"
+ #include "components/javascript_dialogs/app_modal_dialog_queue.h"
+ #include "components/javascript_dialogs/app_modal_dialog_view.h"
+ #include "components/javascript_dialogs/core/dialog_util.h"
+ #include "components/javascript_dialogs/extensions_client.h"
++#include "components/prefs/pref_service.h"
+ #include "components/strings/grit/components_strings.h"
++#include "components/user_prefs/user_prefs.h"
++#include "content/public/browser/browser_context.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/javascript_dialog_type.h"
+ #include "ui/base/l10n/l10n_util.h"
+@@ -152,6 +156,12 @@ void AppModalDialogManager::RunBeforeUnloadDialogWithOptions(
+     bool is_reload,
+     bool is_app,
+     DialogClosedCallback callback) {
++  if (user_prefs::UserPrefs::Get(web_contents->GetBrowserContext())
++          ->GetBoolean(kDisableInvasiveFeatures)) {
++    std::move(callback).Run(true, std::u16string());
++    return;
++  }
++
+   ChromeJavaScriptDialogExtraData* extra_data =
+       &javascript_dialog_extra_data_[web_contents];
+ 

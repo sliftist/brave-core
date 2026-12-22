@@ -452,6 +452,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   // if widevine is disabled.
   // F/u issue: https://github.com/brave/brave-browser/issues/7000
   registry->RegisterBooleanPref(kAskEnableWidvine, true);
+  registry->RegisterBooleanPref(kDisableInvasiveFeatures, true);
 
   // Default Brave shields
   registry->RegisterBooleanPref(kAdControlType, true);
