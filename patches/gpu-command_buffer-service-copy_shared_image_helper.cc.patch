@@ -1,0 +1,19 @@
+diff --git a/gpu/command_buffer/service/copy_shared_image_helper.cc b/gpu/command_buffer/service/copy_shared_image_helper.cc
+index 283ba95a96a9f3f9859ecf1ecca1bbaa5543efce..7c506640819bdedab10517740412703a1330bc64 100644
+--- a/gpu/command_buffer/service/copy_shared_image_helper.cc
++++ b/gpu/command_buffer/service/copy_shared_image_helper.cc
+@@ -460,9 +460,13 @@ base::expected<void, GLError> CopySharedImageHelper::CopySharedImage(
+       SkPaint paint;
+       paint.setBlendMode(SkBlendMode::kSrc);
+ 
++      const SkSamplingOptions sampling =
++          source_rect.size() == dest_rect.size()
++              ? SkSamplingOptions()
++              : SkSamplingOptions(SkFilterMode::kLinear);
+       canvas->drawImageRect(source_image_reinterpreted,
+                             gfx::RectToSkRect(source_rect),
+-                            gfx::RectToSkRect(dest_rect), SkSamplingOptions(),
++                            gfx::RectToSkRect(dest_rect), sampling,
+                             &paint, SkCanvas::kStrict_SrcRectConstraint);
+     } else {
+       std::array<SkSurface*, SkYUVAInfo::kMaxPlanes> yuva_sk_surfaces = {};

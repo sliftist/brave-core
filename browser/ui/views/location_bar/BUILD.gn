@@ -19,6 +19,8 @@ source_set("location_bar") {
     "brave_selected_keyword_view_util.h",
     "brave_shields_page_info_controller.cc",
     "brave_shields_page_info_controller.h",
+    "gpu_access_button.cc",
+    "gpu_access_button.h",
   ]
 
   deps = [
@@ -26,6 +28,7 @@ source_set("location_bar") {
     "//brave/app/theme:brave_theme_resources",
     "//brave/app/vector_icons",
     "//brave/browser/brave_shields",
+    "//brave/browser/gpu_access",
     "//brave/browser/ui:brave_tab_prefs",
     "//brave/browser/ui/page_info",
     "//brave/browser/ui/tabs:tabs_public",

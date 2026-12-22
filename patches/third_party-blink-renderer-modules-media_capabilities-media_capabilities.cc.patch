@@ -1,0 +1,23 @@
+diff --git a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+index 20f4e5af600a6497a810b946c8cba2099e6cbdac..c332bfa801a5ef3251c2e699cf560818f1103606 100644
+--- a/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
++++ b/third_party/blink/renderer/modules/media_capabilities/media_capabilities.cc
+@@ -56,6 +56,7 @@
+ #include "third_party/blink/renderer/modules/encryptedmedia/media_key_system_access.h"
+ #include "third_party/blink/renderer/modules/encryptedmedia/media_key_system_access_initializer_base.h"
+ #include "third_party/blink/renderer/modules/mediarecorder/media_recorder_handler.h"
++#include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
+ #include "third_party/blink/renderer/platform/bindings/exception_state.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/bindings/v8_throw_exception.h"
+@@ -1495,7 +1496,9 @@ void MediaCapabilities::GetGpuFactoriesSupport(
+                                           pending_cb->key_system_access));
+ 
+   media::GpuVideoAcceleratorFactories* gpu_factories =
+-      Platform::Current()->GetGpuFactories();
++      SharedGpuContext::IsHardwareVideoAllowed(execution_context->Url())
++          ? Platform::Current()->GetGpuFactories()
++          : nullptr;
+   if (!gpu_factories) {
+     OnGpuFactoriesSupport(callback_id, false, video_codec);
+     return;

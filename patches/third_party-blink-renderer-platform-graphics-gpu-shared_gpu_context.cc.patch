@@ -1,0 +1,47 @@
+diff --git a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc
+index 960c6d2392d313c1a270a91429d970d39e91ad96..e50b7c9cf8322de9ba675cf77bcef1b61d8322ed 100644
+--- a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc
++++ b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.cc
+@@ -14,6 +14,9 @@
+ #include "gpu/config/gpu_driver_bug_workaround_type.h"
+ #include "gpu/config/gpu_feature_info.h"
+ #include "gpu/ipc/client/gpu_channel_host.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
++#include "third_party/blink/public/mojom/gpu/gpu.mojom-blink.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/public/platform/web_graphics_context_3d_provider.h"
+ #include "third_party/blink/public/platform/web_url.h"
+@@ -21,6 +24,7 @@
+ #include "third_party/blink/renderer/platform/graphics/gpu/webgraphics_shared_image_interface_provider_impl.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/main_thread.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/post_cross_thread_task.h"
++#include "third_party/blink/renderer/platform/weborigin/kurl.h"
+ #include "third_party/blink/renderer/platform/wtf/cross_thread_functional.h"
+ 
+ namespace blink {
+@@ -37,6 +41,24 @@ SharedGpuContext* SharedGpuContext::GetInstanceForCurrentThread() {
+ 
+ SharedGpuContext::SharedGpuContext() = default;
+ 
++// static
++bool SharedGpuContext::IsHardwareVideoAllowed(const KURL& url) {
++  bool allowed = false;
++  mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
++  Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
++      gpu_data_manager.BindNewPipeAndPassReceiver());
++  gpu_data_manager->IsHardwareVideoAllowedForUrl(url, &allowed);
++  return allowed;
++}
++
++// static
++void SharedGpuContext::NotifyHardwareVideoWanted(const KURL& url) {
++  mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
++  Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
++      gpu_data_manager.BindNewPipeAndPassReceiver());
++  gpu_data_manager->NotifyHardwareVideoWanted(url);
++}
++
+ // static
+ bool SharedGpuContext::IsGpuCompositingEnabled() {
+   SharedGpuContext* this_ptr = GetInstanceForCurrentThread();

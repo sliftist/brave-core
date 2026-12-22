@@ -1,0 +1,14 @@
+diff --git a/third_party/blink/public/mojom/gpu/gpu.mojom b/third_party/blink/public/mojom/gpu/gpu.mojom
+index dfc608eaab23b4ad7916df1dde67b5e3d249e313..33722eda6c28a6a2e784f5922cf8fa8618ce77c9 100644
+--- a/third_party/blink/public/mojom/gpu/gpu.mojom
++++ b/third_party/blink/public/mojom/gpu/gpu.mojom
+@@ -15,4 +15,9 @@ interface GpuDataManager {
+   // the URL rather than routing this method via the frame.
+   [Sync]
+   Are3DAPIsBlockedForUrl(url.mojom.Url url) => (bool blocked);
++
++  [Sync]
++  IsHardwareVideoAllowedForUrl(url.mojom.Url url) => (bool allowed);
++
++  NotifyHardwareVideoWanted(url.mojom.Url url);
+ };

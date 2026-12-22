@@ -1,0 +1,21 @@
+diff --git a/content/renderer/render_thread_impl.cc b/content/renderer/render_thread_impl.cc
+index 591c2d4e015423525c827970798ab4a37ed04cdf..4bc5a8da70aebf4fb06809e7b49dafb2e56f4f19 100644
+--- a/content/renderer/render_thread_impl.cc
++++ b/content/renderer/render_thread_impl.cc
+@@ -982,11 +982,12 @@ media::GpuVideoAcceleratorFactories* RenderThreadImpl::GetGpuFactories() {
+       EstablishGpuChannelSync();
+   if (!gpu_channel_host)
+     return nullptr;
+-  // Currently, VideoResourceUpdater can't convert hardware resources to
+-  // software resources in software compositing mode.  So, fall back to software
+-  // video decoding if gpu compositing is off.
+-  if (is_gpu_compositing_disabled_)
++  if (is_gpu_compositing_disabled_ &&
++      gpu_channel_host->gpu_feature_info()
++              .status_values[gpu::GPU_FEATURE_TYPE_ACCELERATED_VIDEO_DECODE] !=
++          gpu::kGpuFeatureStatusEnabled) {
+     return nullptr;
++  }
+ 
+   auto media_context_provider =
+       viz::ContextProviderCommandBuffer::CreateForRaster(

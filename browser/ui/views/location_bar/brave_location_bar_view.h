@@ -28,6 +28,7 @@ class BrowserWindowInterface;
 class PromotionButtonController;
 class PromotionButtonView;
 class RewardsBrowserTest;
+class GpuAccessButton;
 class SkPath;
 
 namespace policy {
@@ -55,6 +56,7 @@ class BraveLocationBarView : public LocationBarView {
 
   // LocationBarView:
   // Views that locates at right side of upstream's trailing views.
+  std::vector<views::View*> GetLeftMostTrailingViews() override;
   std::vector<views::View*> GetRightMostTrailingViews() override;
   views::View* GetSearchPromotionButton() const override;
   void RefreshBackground() override;
@@ -108,6 +110,7 @@ class BraveLocationBarView : public LocationBarView {
   // See the comments of BraveToolbarView::Layout().
   bool ignore_layout_ = false;
   std::unique_ptr<ViewShadow> shadow_;
+  raw_ptr<GpuAccessButton> gpu_access_button_ = nullptr;
   raw_ptr<BraveActionsContainer> brave_actions_ = nullptr;
   std::unique_ptr<PromotionButtonController> promotion_controller_;
   raw_ptr<PromotionButtonView> promotion_button_ = nullptr;

@@ -1,0 +1,25 @@
+diff --git a/third_party/blink/public/platform/web_video_frame_submitter.h b/third_party/blink/public/platform/web_video_frame_submitter.h
+index ac8b09cbeeecfde5904e3947e8d2e5e4a8778f68..c56160188e5d9c3d9b57a361f7ebac4661c8b346 100644
+--- a/third_party/blink/public/platform/web_video_frame_submitter.h
++++ b/third_party/blink/public/platform/web_video_frame_submitter.h
+@@ -26,6 +26,10 @@ namespace viz {
+ class RasterContextProvider;
+ }  // namespace viz
+ 
++namespace gfx {
++class Size;
++}
++
+ namespace gpu {
+ class SharedImageInterface;
+ }  // namespace gpu
+@@ -54,7 +58,8 @@ class BLINK_PLATFORM_EXPORT WebVideoFrameSubmitter
+       WebContextProviderCallback,
+       cc::VideoPlaybackRoughnessReporter::ReportingCallback,
+       const cc::LayerTreeSettings&,
+-      bool use_sync_primitives);
++      bool use_sync_primitives,
++      const gfx::Size& max_readback_size);
+   ~WebVideoFrameSubmitter() override = default;
+ 
+   // Intialize must be called before submissions occur, pulled out of

@@ -1,5 +1,5 @@
 diff --git a/content/browser/gpu/gpu_data_manager_impl.h b/content/browser/gpu/gpu_data_manager_impl.h
-index 47c11a5d3f3b823b5efc7aba66415e935534c892..781dbd9d2afabe79656d2812d2639ef7ad7fbf29 100644
+index 47c11a5d3f3b823b5efc7aba66415e935534c892..313d7285d7dcdfa219164dbe577055511b1fd1fd 100644
 --- a/content/browser/gpu/gpu_data_manager_impl.h
 +++ b/content/browser/gpu/gpu_data_manager_impl.h
 @@ -156,12 +156,12 @@ class CONTENT_EXPORT GpuDataManagerImpl : public GpuDataManager,
@@ -17,3 +17,11 @@ index 47c11a5d3f3b823b5efc7aba66415e935534c892..781dbd9d2afabe79656d2812d2639ef7
  
    // Update GpuPreferences based on blocklisting decisions.
    void UpdateGpuPreferences(gpu::GpuPreferences* gpu_preferences,
+@@ -230,6 +230,7 @@ class CONTENT_EXPORT GpuDataManagerImpl : public GpuDataManager,
+ 
+   // Binds a new Mojo receiver to handle requests from a renderer.
+   static void BindReceiver(
++      int render_process_id,
+       mojo::PendingReceiver<blink::mojom::GpuDataManager> receiver);
+ 
+  private:

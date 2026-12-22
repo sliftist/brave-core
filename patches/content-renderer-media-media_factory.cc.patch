@@ -1,0 +1,121 @@
+diff --git a/content/renderer/media/media_factory.cc b/content/renderer/media/media_factory.cc
+index 8ca8345d5fd087a537f94e0b1915d8b612b1aaf1..dfbfd8bde0d41ec240bc87252beeb73818cb266f 100644
+--- a/content/renderer/media/media_factory.cc
++++ b/content/renderer/media/media_factory.cc
+@@ -56,6 +56,11 @@
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "services/service_manager/public/cpp/connect.h"
+ #include "services/viz/public/cpp/gpu/context_provider_command_buffer.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "ui/gfx/geometry/size_conversions.h"
++#include "ui/display/screen_infos.h"
++#include "third_party/blink/public/web/web_frame_widget.h"
++#include "third_party/blink/public/mojom/gpu/gpu.mojom.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+@@ -236,6 +241,21 @@ void LogRoughness(
+   }
+ }
+ 
++GURL GetFrameOriginUrl(content::RenderFrameImpl* render_frame) {
++  return url::Origin(render_frame->GetWebFrame()->GetSecurityOrigin()).GetURL();
++}
++
++media::GpuVideoAcceleratorFactories* GetGpuFactoriesForOrigin(
++    content::RenderThreadImpl* render_thread,
++    const GURL& origin_url) {
++  bool allowed = false;
++  mojo::Remote<blink::mojom::GpuDataManager> gpu_data_manager;
++  render_thread->BindHostReceiver(
++      gpu_data_manager.BindNewPipeAndPassReceiver());
++  gpu_data_manager->IsHardwareVideoAllowedForUrl(origin_url, &allowed);
++  return allowed ? render_thread->GetGpuFactories() : nullptr;
++}
++
+ std::unique_ptr<media::RendererImplFactory> CreateRendererImplFactory(
+     media::MediaPlayerLoggingID player_id,
+     media::MediaLog* media_log,
+@@ -245,14 +265,16 @@ std::unique_ptr<media::RendererImplFactory> CreateRendererImplFactory(
+ #if BUILDFLAG(IS_ANDROID)
+   auto factory = std::make_unique<media::RendererImplFactory>(
+       media_log, decoder_factory,
+-      base::BindRepeating(&content::RenderThreadImpl::GetGpuFactories,
+-                          base::Unretained(render_thread)),
++      base::BindRepeating(&GetGpuFactoriesForOrigin,
++                          base::Unretained(render_thread),
++                          GetFrameOriginUrl(render_frame)),
+       player_id);
+ #else
+   auto factory = std::make_unique<media::RendererImplFactory>(
+       media_log, decoder_factory,
+-      base::BindRepeating(&content::RenderThreadImpl::GetGpuFactories,
+-                          base::Unretained(render_thread)),
++      base::BindRepeating(&GetGpuFactoriesForOrigin,
++                          base::Unretained(render_thread),
++                          GetFrameOriginUrl(render_frame)),
+       player_id, render_frame->CreateSpeechRecognitionClient());
+ #endif
+   return factory;
+@@ -263,7 +285,21 @@ enum class MediaPlayerType {
+   kMediaStream,  // MediaStream backed.
+ };
+ 
++gfx::Size GetLargestScreenSize(content::RenderFrameImpl* render_frame) {
++  gfx::Size largest;
++  for (const display::ScreenInfo& screen : render_frame->GetWebFrame()
++                                               ->LocalRoot()
++                                               ->FrameWidget()
++                                               ->GetScreenInfos()
++                                               .screen_infos) {
++    largest.SetToMax(gfx::ScaleToCeiledSize(screen.rect.size(),
++                                            screen.device_scale_factor));
++  }
++  return largest;
++}
++
+ std::unique_ptr<blink::WebVideoFrameSubmitter> CreateSubmitter(
++    content::RenderFrameImpl* render_frame,
+     scoped_refptr<base::SingleThreadTaskRunner>
+         main_thread_compositor_task_runner,
+     const cc::LayerTreeSettings& settings,
+@@ -276,7 +312,8 @@ std::unique_ptr<blink::WebVideoFrameSubmitter> CreateSubmitter(
+       &PostContextProviderToCallback, main_thread_compositor_task_runner);
+   return blink::WebVideoFrameSubmitter::Create(
+       std::move(post_to_context_provider_cb), std::move(log_roughness_cb),
+-      settings, /*use_sync_primitives=*/true);
++      settings, /*use_sync_primitives=*/true,
++      GetLargestScreenSize(render_frame));
+ }
+ 
+ class LocalFrameDelegate
+@@ -443,7 +480,7 @@ std::unique_ptr<blink::WebMediaPlayer> MediaFactory::CreateMediaPlayer(
+       metrics_provider.InitWithNewPipeAndPassReceiver());
+ 
+   std::unique_ptr<blink::WebVideoFrameSubmitter> submitter = CreateSubmitter(
+-      main_thread_compositor_task_runner, settings, media_log.get());
++      render_frame_, main_thread_compositor_task_runner, settings, media_log.get());
+ 
+   scoped_refptr<base::SequencedTaskRunner> media_task_runner =
+       render_thread->GetMediaSequencedTaskRunner();
+@@ -549,8 +586,9 @@ MediaFactory::CreateRendererFactorySelector(
+ 
+   auto factory = GetContentClient()->renderer()->GetBaseRendererFactory(
+       render_frame_, media_log, decoder_factory,
+-      base::BindRepeating(&RenderThreadImpl::GetGpuFactories,
+-                          base::Unretained(render_thread)),
++      base::BindRepeating(&GetGpuFactoriesForOrigin,
++                          base::Unretained(render_thread),
++                          GetFrameOriginUrl(render_frame_)),
+       element_id);
+   if (factory) {
+     is_base_renderer_factory_set = true;
+@@ -734,7 +772,7 @@ MediaFactory::CreateWebMediaPlayerForMediaStream(
+       std::move(handlers));
+ 
+   std::unique_ptr<blink::WebVideoFrameSubmitter> submitter = CreateSubmitter(
+-      main_thread_compositor_task_runner, settings, media_log.get());
++      render_frame_, main_thread_compositor_task_runner, settings, media_log.get());
+ 
+   return std::make_unique<blink::WebMediaPlayerMS>(
+       frame, client, GetWebMediaPlayerDelegate(), std::move(media_log),

@@ -4,6 +4,7 @@
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
 #include "brave/browser/brave_profile_prefs.h"
+#include "brave/browser/gpu_access/gpu_access.h"
 
 #include <string>
 
@@ -572,6 +573,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kBraveSubtleAppMenuLogo, false);
 
   brave_tabs::RegisterBraveProfilePrefs(registry);
+  gpu_access::RegisterProfilePrefs(registry);
   focus_mode::RegisterProfilePrefs(registry);
 
   brave_welcome_page::prefs::RegisterProfilePrefs(registry);

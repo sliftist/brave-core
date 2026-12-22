@@ -1,0 +1,23 @@
+diff --git a/third_party/blink/renderer/modules/webcodecs/video_encoder.cc b/third_party/blink/renderer/modules/webcodecs/video_encoder.cc
+index c9a60e8a0a792f1c7adddbbaa61fec26cded87f4..d554e0d475cc4cc26f65f58e2c5a5418fb7097fc 100644
+--- a/third_party/blink/renderer/modules/webcodecs/video_encoder.cc
++++ b/third_party/blink/renderer/modules/webcodecs/video_encoder.cc
+@@ -876,7 +876,9 @@ void VideoEncoder::ContinueConfigureAfterFlush(Request* request) {
+   // `SequencedTaskRunner::GetCurrentDefault()` or on the media thread, which
+   // are not paused or frozen with the ExecutionContext. Bind explicitly to
+   // `callback_runner_`.
+-  RetrieveGpuFactoriesWithKnownEncoderSupport(blink::OutputCB(
++  RetrieveGpuFactoriesWithKnownEncoderSupport(
++      GetExecutionContext()->Url(), GpuVideoIntent::kUse,
++      blink::OutputCB(
+       base::BindPostTask(callback_runner_,
+                          ConvertToBaseOnceCallback(CrossThreadBindOnce(
+                              &VideoEncoder::ContinueConfigureWithGpuFactories,
+@@ -1946,6 +1948,7 @@ ScriptPromise<VideoEncoderSupport> VideoEncoder::isConfigSupported(
+             MakeUnwrappingCrossThreadHandle(support),
+             MakeUnwrappingCrossThreadHandle(parsed_config)))));
+     RetrieveGpuFactoriesWithKnownEncoderSupport(
++        ExecutionContext::From(script_state)->Url(), GpuVideoIntent::kQuery,
+         std::move(gpu_retrieved_callback));
+   }
+ 

@@ -1,0 +1,23 @@
+diff --git a/third_party/blink/renderer/platform/exported/web_video_frame_submitter.cc b/third_party/blink/renderer/platform/exported/web_video_frame_submitter.cc
+index 9a51ebb0c48f14306d600ec8946be14b414a24b1..23cb28c0ebcf0792157910deaf01576a913142f6 100644
+--- a/third_party/blink/renderer/platform/exported/web_video_frame_submitter.cc
++++ b/third_party/blink/renderer/platform/exported/web_video_frame_submitter.cc
+@@ -25,12 +25,15 @@ std::unique_ptr<WebVideoFrameSubmitter> WebVideoFrameSubmitter::Create(
+     cc::VideoPlaybackRoughnessReporter::ReportingCallback
+         roughness_reporting_callback,
+     const cc::LayerTreeSettings& settings,
+-    bool use_sync_primitives) {
++    bool use_sync_primitives,
++    const gfx::Size& max_readback_size) {
++  auto resource_provider = std::make_unique<VideoFrameResourceProvider>(
++      settings, use_sync_primitives);
++  resource_provider->SetMaxReadbackSize(max_readback_size);
+   return std::make_unique<VideoFrameSubmitter>(
+       std::move(context_provider_callback),
+       std::move(roughness_reporting_callback),
+-      std::make_unique<VideoFrameResourceProvider>(settings,
+-                                                   use_sync_primitives));
++      std::move(resource_provider));
+ }
+ 
+ }  // namespace blink

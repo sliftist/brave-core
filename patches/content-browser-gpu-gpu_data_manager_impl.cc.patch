@@ -1,0 +1,122 @@
+diff --git a/content/browser/gpu/gpu_data_manager_impl.cc b/content/browser/gpu/gpu_data_manager_impl.cc
+index f5a66cd0f04110dade8536420466c3e4be065ef9..33a42572e8d379ff261114ec0fed934e8bac9e2f 100644
+--- a/content/browser/gpu/gpu_data_manager_impl.cc
++++ b/content/browser/gpu/gpu_data_manager_impl.cc
+@@ -7,6 +7,7 @@
+ #include "base/no_destructor.h"
+ #include "build/build_config.h"
+ #include "content/browser/gpu/gpu_data_manager_impl_private.h"
++#include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "gpu/ipc/common/memory_stats.h"
+ #include "mojo/public/cpp/bindings/receiver_set.h"
+@@ -17,6 +18,19 @@ namespace {
+ 
+ bool g_initialized = false;
+ 
++GpuAccessCallback& GetGpuAccessCallback() {
++  static base::NoDestructor<GpuAccessCallback> callback;
++  return *callback;
++}
++
++bool RequestGpuAccessOnUIThread(int render_process_id,
++                                const GURL& url,
++                                GpuAccessRequest request) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const GpuAccessCallback& callback = GetGpuAccessCallback();
++  return !callback || callback.Run(render_process_id, url, request);
++}
++
+ // Implementation of the Blink GpuDataManager interface to forward requests from
+ // a renderer to the GpuDataManagerImpl.
+ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
+@@ -26,8 +40,9 @@ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
+   GpuDataManagerReceiver& operator=(const GpuDataManagerReceiver&) = delete;
+   ~GpuDataManagerReceiver() override = default;
+ 
+-  void Bind(mojo::PendingReceiver<blink::mojom::GpuDataManager> receiver) {
+-    receivers_.Add(this, std::move(receiver));
++  void Bind(int render_process_id,
++            mojo::PendingReceiver<blink::mojom::GpuDataManager> receiver) {
++    receivers_.Add(this, std::move(receiver), render_process_id);
+   }
+ 
+   // blink::mojom::GpuDataManager:
+@@ -40,12 +55,47 @@ class GpuDataManagerReceiver : public blink::mojom::GpuDataManager {
+       return;
+     }
+ 
+-    std::move(callback).Run(
+-        manager->Are3DAPIsBlocked(url, THREE_D_API_TYPE_WEBGL));
++    if (manager->Are3DAPIsBlocked(url, THREE_D_API_TYPE_WEBGL)) {
++      std::move(callback).Run(true);
++      return;
++    }
++
++    GetUIThreadTaskRunner({base::TaskPriority::USER_BLOCKING})
++        ->PostTaskAndReplyWithResult(
++            FROM_HERE,
++            base::BindOnce(&RequestGpuAccessOnUIThread,
++                           receivers_.current_context(), url,
++                           GpuAccessRequest::kUse3D),
++            base::BindOnce(
++                [](Are3DAPIsBlockedForUrlCallback callback, bool allowed) {
++                  std::move(callback).Run(!allowed);
++                },
++                std::move(callback)));
++  }
++
++  void IsHardwareVideoAllowedForUrl(
++      const GURL& url,
++      IsHardwareVideoAllowedForUrlCallback callback) override {
++    GetUIThreadTaskRunner({base::TaskPriority::USER_BLOCKING})
++        ->PostTaskAndReplyWithResult(
++            FROM_HERE,
++            base::BindOnce(&RequestGpuAccessOnUIThread,
++                           receivers_.current_context(), url,
++                           GpuAccessRequest::kQueryVideo),
++            std::move(callback));
++  }
++
++  void NotifyHardwareVideoWanted(const GURL& url) override {
++    GetUIThreadTaskRunner({base::TaskPriority::USER_VISIBLE})
++        ->PostTask(FROM_HERE,
++                   base::BindOnce(
++                       base::IgnoreResult(&RequestGpuAccessOnUIThread),
++                       receivers_.current_context(), url,
++                       GpuAccessRequest::kUseVideo));
+   }
+ 
+  private:
+-  mojo::ReceiverSet<blink::mojom::GpuDataManager> receivers_;
++  mojo::ReceiverSet<blink::mojom::GpuDataManager, int> receivers_;
+ };
+ 
+ GpuDataManagerReceiver& GetGpuDataManagerReceiver() {
+@@ -60,6 +110,12 @@ GpuDataManager* GpuDataManager::GetInstance() {
+   return GpuDataManagerImpl::GetInstance();
+ }
+ 
++// static
++void GpuDataManager::SetGpuAccessCallback(GpuAccessCallback callback) {
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  GetGpuAccessCallback() = std::move(callback);
++}
++
+ // static
+ bool GpuDataManager::Initialized() {
+   return GpuDataManagerImpl::Initialized();
+@@ -420,11 +476,12 @@ bool GpuDataManagerImpl::IsGpuMemoryBufferNV12Supported() {
+ 
+ // static
+ void GpuDataManagerImpl::BindReceiver(
++    int render_process_id,
+     mojo::PendingReceiver<blink::mojom::GpuDataManager> receiver) {
+   // This is intentionally always bound on the IO thread to ensure a low-latency
+   // response to sync IPCs.
+   CHECK_CURRENTLY_ON(BrowserThread::IO, base::NotFatalUntil::M159);
+-  GetGpuDataManagerReceiver().Bind(std::move(receiver));
++  GetGpuDataManagerReceiver().Bind(render_process_id, std::move(receiver));
+ }
+ 
+ GpuDataManagerImpl::GpuDataManagerImpl()

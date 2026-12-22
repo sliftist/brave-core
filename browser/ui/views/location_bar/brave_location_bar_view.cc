@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "base/functional/bind.h"
 #include "base/check.h"
 #include "base/feature_list.h"
 #include "brave/app/vector_icons/vector_icons.h"
@@ -16,6 +17,7 @@
 #include "brave/browser/ui/page_info/features.h"
 #include "brave/browser/ui/tabs/brave_tab_prefs.h"
 #include "brave/browser/ui/views/brave_actions/brave_actions_container.h"
+#include "brave/browser/ui/views/location_bar/gpu_access_button.h"
 #include "brave/browser/ui/views/location_bar/brave_search_conversion/promotion_button_controller.h"
 #include "brave/browser/ui/views/location_bar/brave_search_conversion/promotion_button_view.h"
 #include "brave/browser/ui/views/location_bar/brave_shields_page_info_controller.h"
@@ -127,6 +129,10 @@ void BraveLocationBarView::Init() {
         std::make_unique<BraveShieldsPageInfoController>(location_icon_view());
   }
 
+  gpu_access_button_ = AddChildView(std::make_unique<GpuAccessButton>(
+      base::BindRepeating(&BraveLocationBarView::GetWebContents,
+                          base::Unretained(this))));
+
   // brave action buttons
   brave_actions_ = AddChildView(
       std::make_unique<BraveActionsContainer>(browser_, GetProfile()));
@@ -167,6 +173,10 @@ void BraveLocationBarView::Update(content::WebContents* contents) {
   // may not be initialized yet
   if (brave_actions_) {
     brave_actions_->Update();
+  }
+
+  if (gpu_access_button_) {
+    gpu_access_button_->Update();
   }
 
   if (shields_page_info_controller_) {
@@ -221,6 +231,15 @@ void BraveLocationBarView::OnChangedImpl(bool suppress_animations) {
   LocationBarView::OnChangedImpl(suppress_animations);
 }
 
+std::vector<views::View*> BraveLocationBarView::GetLeftMostTrailingViews() {
+  std::vector<views::View*> views;
+  if (gpu_access_button_) {
+    views.push_back(gpu_access_button_);
+  }
+
+  return views;
+}
+
 std::vector<views::View*> BraveLocationBarView::GetRightMostTrailingViews() {
   std::vector<views::View*> views;
   if (brave_actions_) {
@@ -250,6 +269,10 @@ int BraveLocationBarView::GetMinimumTrailingWidth() const {
   int trailing_width = LocationBarView::GetMinimumTrailingWidth();
   const int elem_pad =
       GetLayoutConstant(LayoutConstant::kLocationBarElementPadding);
+
+  if (gpu_access_button_ && gpu_access_button_->GetVisible()) {
+    trailing_width += gpu_access_button_->GetMinimumSize().width() + elem_pad;
+  }
 
   if (brave_actions_ && brave_actions_->GetVisible()) {
     trailing_width += brave_actions_->GetMinimumSize().width() + elem_pad;

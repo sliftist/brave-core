@@ -1,0 +1,22 @@
+diff --git a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
+index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..5c85a6a49203a70671916c23db4f9ac059385271 100644
+--- a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
++++ b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
+@@ -19,6 +19,8 @@
+ 
+ namespace blink {
+ 
++class KURL;
++
+ class WebGraphicsContext3DProvider;
+ 
+ // SharedGpuContext provides access to a thread-specific GPU context
+@@ -36,6 +38,8 @@ class PLATFORM_EXPORT SharedGpuContext {
+   // needed and software-based resources should be given to the compositor
+   // instead.
+   static bool IsGpuCompositingEnabled();
++  static bool IsHardwareVideoAllowed(const KURL& url);
++  static void NotifyHardwareVideoWanted(const KURL& url);
+   // May re-create context if context was lost
+   static base::WeakPtr<WebGraphicsContext3DProviderWrapper>
+   ContextProviderWrapper();

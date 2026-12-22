@@ -1,0 +1,20 @@
+diff --git a/media/gpu/chromeos/platform_video_frame_pool.h b/media/gpu/chromeos/platform_video_frame_pool.h
+index c1800597b50f6eeaa666e57537760c5ebb9a807d..d36dd3cf00a6733035b2f6cd2c8ae6182d2aeffe 100644
+--- a/media/gpu/chromeos/platform_video_frame_pool.h
++++ b/media/gpu/chromeos/platform_video_frame_pool.h
+@@ -90,6 +90,7 @@ class MEDIA_GPU_EXPORT PlatformVideoFramePool : public DmabufVideoFramePool {
+   // destroyed. In this case, the WeakPtr of the pool will have been invalidated
+   // at |parent_task_runner_|, and OnFrameReleased() will not get executed.
+   void OnFrameReleased(scoped_refptr<FrameResource> origin_frame);
++  void RetryAllocation();
+ 
+   void InsertFreeFrame_Locked(scoped_refptr<FrameResource> frame)
+       EXCLUSIVE_LOCKS_REQUIRED(lock_);
+@@ -143,6 +144,7 @@ class MEDIA_GPU_EXPORT PlatformVideoFramePool : public DmabufVideoFramePool {
+ 
+   // Callback which is called when the pool is not exhausted.
+   base::OnceClosure frame_available_cb_ GUARDED_BY(lock_);
++  bool last_allocation_failed_ GUARDED_BY(lock_) = false;
+ 
+   // The weak pointer of this, bound at |parent_task_runner_|.
+   // Used at the FrameResource destruction callback.

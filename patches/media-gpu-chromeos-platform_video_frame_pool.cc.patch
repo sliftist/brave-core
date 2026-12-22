@@ -1,0 +1,56 @@
+diff --git a/media/gpu/chromeos/platform_video_frame_pool.cc b/media/gpu/chromeos/platform_video_frame_pool.cc
+index bafd7d13393c20dea763acd93383d55bd0823acb..13218ddb3592bae7a16d4b76a43e88dba5e9c8e7 100644
+--- a/media/gpu/chromeos/platform_video_frame_pool.cc
++++ b/media/gpu/chromeos/platform_video_frame_pool.cc
+@@ -29,6 +29,8 @@ namespace {
+ constexpr VideoFrame::StorageType kDefaultFrameStorageType =
+     VideoFrame::STORAGE_DMABUFS;
+ 
++constexpr base::TimeDelta kAllocationRetryDelay = base::Milliseconds(50);
++
+ // The default method to create frames.
+ base::expected<scoped_refptr<FrameResource>, CroStatus> DefaultCreateFrame(
+     VideoPixelFormat format,
+@@ -129,9 +131,11 @@ scoped_refptr<FrameResource> PlatformVideoFramePool::GetFrame() {
+             base::TimeDelta());
+     if (!new_frame.has_value()) {
+       // TODO(crbug.com/c/1103510) Push the error up instead of dropping it.
++      last_allocation_failed_ = true;
+       return nullptr;
+     }
+ 
++    last_allocation_failed_ = false;
+     CHECK(*new_frame);
+     // This passes because |frame_storage_type_| is set to match the StorageType
+     // of frames produced by |create_frame_cb_|. When |create_frame_cb_| is set
+@@ -301,6 +305,15 @@ void PlatformVideoFramePool::NotifyWhenFrameAvailable(base::OnceClosure cb) {
+   DVLOGF(4);
+   base::AutoLock auto_lock(lock_);
+ 
++  if (free_frames_.empty() && last_allocation_failed_) {
++    frame_available_cb_ = std::move(cb);
++    parent_task_runner_->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&PlatformVideoFramePool::RetryAllocation, weak_this_),
++        kAllocationRetryDelay);
++    return;
++  }
++
+   if (!IsExhausted_Locked()) {
+     parent_task_runner_->PostTask(FROM_HERE, std::move(cb));
+     return;
+@@ -309,6 +322,14 @@ void PlatformVideoFramePool::NotifyWhenFrameAvailable(base::OnceClosure cb) {
+   frame_available_cb_ = std::move(cb);
+ }
+ 
++void PlatformVideoFramePool::RetryAllocation() {
++  DCHECK(parent_task_runner_->RunsTasksInCurrentSequence());
++  base::AutoLock auto_lock(lock_);
++  if (frame_available_cb_) {
++    std::move(frame_available_cb_).Run();
++  }
++}
++
+ void PlatformVideoFramePool::ReleaseAllFrames() {
+   DCHECK(parent_task_runner_->RunsTasksInCurrentSequence());
+   DVLOGF(4);

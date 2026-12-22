@@ -1,0 +1,12 @@
+diff --git a/third_party/blink/renderer/modules/webcodecs/decoder_template.cc b/third_party/blink/renderer/modules/webcodecs/decoder_template.cc
+index 544a7ba8e3c202153868d716bbe3aaad8c4b59c3..ca4f386775a99a44fd8777a515791eee82e89825 100644
+--- a/third_party/blink/renderer/modules/webcodecs/decoder_template.cc
++++ b/third_party/blink/renderer/modules/webcodecs/decoder_template.cc
+@@ -337,6 +337,7 @@ bool DecoderTemplate<Traits>::ProcessConfigureRequest(Request* request) {
+     // are not paused or frozen with the ExecutionContext. Bind explicitly to
+     // `main_thread_task_runner_`.
+     RetrieveGpuFactoriesWithKnownDecoderSupport(
++        ExecutionContext::From(script_state_)->Url(), GpuVideoIntent::kUse,
+         blink::OutputCB(base::BindPostTask(
+             main_thread_task_runner_,
+             ConvertToBaseOnceCallback(CrossThreadBindOnce(

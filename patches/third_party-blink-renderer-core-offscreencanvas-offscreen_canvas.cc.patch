@@ -1,0 +1,30 @@
+diff --git a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
+index 5f1c6f5ed337a6bd39b1481689e6de9c37227d55..c5c456ec07d0caf767760a892adf8180443ab537 100644
+--- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
++++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
+@@ -2,6 +2,9 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "mojo/public/cpp/bindings/remote.h"
++#include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
++#include "third_party/blink/public/mojom/gpu/gpu.mojom-blink.h"
+ #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
+ 
+ #include <memory>
+@@ -281,6 +284,15 @@ OffscreenCanvas* OffscreenCanvas::Create(ScriptState* script_state,
+       canvas_id);
+ }
+ 
++bool OffscreenCanvas::IsWebGLBlocked() const {
++  bool blocked = false;
++  mojo::Remote<mojom::blink::GpuDataManager> gpu_data_manager;
++  Platform::Current()->GetBrowserInterfaceBroker()->GetInterface(
++      gpu_data_manager.BindNewPipeAndPassReceiver());
++  gpu_data_manager->Are3DAPIsBlockedForUrl(GetExecutionContextUrl(), &blocked);
++  return blocked;
++}
++
+ void OffscreenCanvas::Dispose() {
+   // We need to drop frame dispatcher, to prevent mojo calls from completing.
+   disposing_ = true;

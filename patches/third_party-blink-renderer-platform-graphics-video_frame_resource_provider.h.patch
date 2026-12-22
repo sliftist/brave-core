@@ -1,0 +1,35 @@
+diff --git a/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.h b/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.h
+index 07be6c2a106b75a45edad968777dc8200b5cea73..7f09213de8d156df226d18e52413202a63d76b99 100644
+--- a/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.h
++++ b/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.h
+@@ -13,6 +13,7 @@
+ #include "third_party/blink/public/platform/web_video_frame_submitter.h"
+ #include "third_party/blink/renderer/platform/platform_export.h"
+ #include "third_party/blink/renderer/platform/wtf/vector.h"
++#include "ui/gfx/geometry/size.h"
+ 
+ namespace media {
+ class VideoFrame;
+@@ -47,6 +48,11 @@ class PLATFORM_EXPORT VideoFrameResourceProvider {
+   virtual void Initialize(
+       viz::RasterContextProvider* media_context_provider,
+       scoped_refptr<gpu::SharedImageInterface> shared_image_interface);
++  void SetReadbackContextProvider(
++      viz::RasterContextProvider* readback_context_provider);
++  void SetMaxReadbackSize(const gfx::Size& max_readback_size) {
++    max_readback_size_ = max_readback_size;
++  }
+   virtual void AppendQuads(viz::CompositorRenderPass*,
+                            scoped_refptr<media::VideoFrame>,
+                            media::VideoTransformation,
+@@ -69,8 +75,10 @@ class PLATFORM_EXPORT VideoFrameResourceProvider {
+   const cc::LayerTreeSettings settings_;
+ 
+   raw_ptr<viz::RasterContextProvider> context_provider_;
++  raw_ptr<viz::RasterContextProvider> readback_context_provider_;
+   std::unique_ptr<viz::ClientResourceProvider> resource_provider_;
+   std::unique_ptr<media::VideoResourceUpdater> resource_updater_;
++  gfx::Size max_readback_size_;
+   bool use_sync_primitives_ = false;
+ };
+ 

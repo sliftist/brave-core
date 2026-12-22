@@ -1,0 +1,40 @@
+diff --git a/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.h b/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.h
+index d404dedab7339c7bfcc1dd3f59a3ec321b4231c4..346bd12b89becd3d0d73138d67537e82cd3faed5 100644
+--- a/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.h
++++ b/third_party/blink/renderer/modules/webcodecs/gpu_factories_retriever.h
+@@ -13,6 +13,13 @@ class GpuVideoAcceleratorFactories;
+ 
+ namespace blink {
+ 
++class KURL;
++
++enum class GpuVideoIntent {
++  kQuery,
++  kUse,
++};
++
+ // Note: `callback` may be invoked synchronously, on a worker's default
+ // (unpausable) task runner, or on the media thread. Callers that touch
+ // ExecutionContext/V8 state must pre-bind `callback` to an ExecutionContext
+@@ -26,7 +33,9 @@ using OutputCB = CrossThreadOnceFunction<void(
+ //   1. It gets GPU factories from the main thread when called from a worker
+ //   2. Makes sure that GPU factories already know about supported encoding
+ //      profiles.
+-void RetrieveGpuFactoriesWithKnownEncoderSupport(OutputCB callback);
++void RetrieveGpuFactoriesWithKnownEncoderSupport(const KURL& url,
++                                                 GpuVideoIntent intent,
++                                                 OutputCB callback);
+ 
+ // Retrieves an instance of GpuVideoAcceleratorFactories ready
+ // for accelerated video decoding.
+@@ -34,7 +43,9 @@ void RetrieveGpuFactoriesWithKnownEncoderSupport(OutputCB callback);
+ //   1. It gets GPU factories from the main thread when called from a worker
+ //   2. Makes sure that GPU factories already know about supported decoding
+ //      profiles.
+-void RetrieveGpuFactoriesWithKnownDecoderSupport(OutputCB callback);
++void RetrieveGpuFactoriesWithKnownDecoderSupport(const KURL& url,
++                                                 GpuVideoIntent intent,
++                                                 OutputCB callback);
+ 
+ }  // namespace blink
+ 

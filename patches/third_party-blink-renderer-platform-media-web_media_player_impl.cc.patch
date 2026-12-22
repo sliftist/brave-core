@@ -1,0 +1,21 @@
+diff --git a/third_party/blink/renderer/platform/media/web_media_player_impl.cc b/third_party/blink/renderer/platform/media/web_media_player_impl.cc
+index eb6d6f364d2fc4fb3df8190a85b97be2193c89a6..b6e2c3cc28bc4d157fcef4cd97adc36878d74ba0 100644
+--- a/third_party/blink/renderer/platform/media/web_media_player_impl.cc
++++ b/third_party/blink/renderer/platform/media/web_media_player_impl.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h"
+ #include "third_party/blink/renderer/platform/media/web_media_player_impl.h"
+ 
+ #include <algorithm>
+@@ -2158,6 +2159,8 @@ void WebMediaPlayerImpl::OnMetadata(const media::PipelineMetadata& metadata) {
+   }
+ 
+   if (HasVideo()) {
++    SharedGpuContext::NotifyHardwareVideoWanted(
++        KURL(security_origin_->ToUrlOrigin().GetURL()));
+     media_metrics_provider_->SetHasVideo(metadata.video_decoder_config.codec());
+     RecordEncryptionScheme("Video",
+                            metadata.video_decoder_config.encryption_scheme());

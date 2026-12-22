@@ -1,0 +1,196 @@
+diff --git a/media/gfx/video_resource_updater.cc b/media/gfx/video_resource_updater.cc
+index 917a7f0de402a4aabff0a16cf90fa77eefcda684..a34e6d1c20c1e1975339aa497c47207d004694f6 100644
+--- a/media/gfx/video_resource_updater.cc
++++ b/media/gfx/video_resource_updater.cc
+@@ -516,12 +516,14 @@ VideoResourceUpdater::VideoResourceUpdater(
+     viz::ClientResourceProvider* resource_provider,
+     scoped_refptr<gpu::SharedImageInterface> shared_image_interface,
+     bool use_gpu_memory_buffer_resources,
+-    int max_resource_size)
++    int max_resource_size,
++    viz::RasterContextProvider* readback_context_provider)
+     : context_provider_(context_provider),
+       shared_image_interface_(std::move(shared_image_interface)),
+       resource_provider_(resource_provider),
+       use_gpu_memory_buffer_resources_(use_gpu_memory_buffer_resources),
+       max_resource_size_(max_resource_size),
++      readback_context_provider_(readback_context_provider),
+       tracing_id_(g_next_video_resource_updater_id.GetNext()) {
+   DCHECK(context_provider_ || shared_image_interface_);
+   base::trace_event::MemoryDumpManager::GetInstance()->RegisterDumpProvider(
+@@ -530,12 +532,18 @@ VideoResourceUpdater::VideoResourceUpdater(
+ }
+ 
+ VideoResourceUpdater::~VideoResourceUpdater() {
++  if (readback_shared_image_) {
++    readback_shared_image_->UpdateDestructionSyncToken(readback_sync_token_);
++  }
+   base::trace_event::MemoryDumpManager::GetInstance()->UnregisterDumpProvider(
+       this);
+ }
+ 
+ void VideoResourceUpdater::ObtainFrameResource(
+-    scoped_refptr<VideoFrame> video_frame) {
++    scoped_refptr<VideoFrame> video_frame,
++    const gfx::Size& max_readback_size) {
++  max_readback_size_ = max_readback_size;
++  resource_scale_ = gfx::Vector2dF(1.0f, 1.0f);
+   UMA_HISTOGRAM_ENUMERATION("Media.VideoResourceUpdater.FrameFormat",
+                             video_frame->format(), PIXEL_FORMAT_MAX + 1);
+ 
+@@ -596,8 +604,12 @@ void VideoResourceUpdater::AppendQuad(
+ 
+   gfx::Rect visible_rect = frame->visible_rect();
+ 
+-  const gfx::PointF uv_top_left(visible_rect.origin());
+-  const gfx::PointF uv_bottom_right(visible_rect.bottom_right());
++  const gfx::PointF uv_top_left =
++      gfx::ScalePoint(gfx::PointF(visible_rect.origin()), resource_scale_.x(),
++                      resource_scale_.y());
++  const gfx::PointF uv_bottom_right =
++      gfx::ScalePoint(gfx::PointF(visible_rect.bottom_right()),
++                      resource_scale_.x(), resource_scale_.y());
+ 
+   switch (frame_resource_type_) {
+     case VideoFrameResourceType::VIDEO_HOLE: {
+@@ -641,6 +653,12 @@ void VideoResourceUpdater::AppendQuad(
+ }
+ 
+ void VideoResourceUpdater::ClearFrameResources() {
++  if (readback_shared_image_) {
++    readback_shared_image_->UpdateDestructionSyncToken(readback_sync_token_);
++    readback_shared_image_.reset();
++    readback_sync_token_.Clear();
++  }
++
+   // Delete recycled resources that are not in use anymore.
+   std::erase_if(all_resources_,
+                 [](const std::unique_ptr<FrameResource>& resource) {
+@@ -661,7 +679,7 @@ VideoResourceUpdater::CreateExternalResourceFromVideoFrame(
+     return VideoFrameExternalResource();
+   }
+   DCHECK(video_frame->HasSharedImage() || video_frame->HasDirectCpuAccess());
+-  if (video_frame->HasSharedImage()) {
++  if (video_frame->HasSharedImage() && !software_compositor()) {
+     return CreateForHardwareFrame(std::move(video_frame));
+   } else {
+     return CreateForSoftwareFrame(std::move(video_frame));
+@@ -939,6 +957,71 @@ void VideoResourceUpdater::TransferRGBPixelsToPaintCanvas(
+                          /*raster_context_provider=*/nullptr);
+ }
+ 
++bool VideoResourceUpdater::ReadbackHardwareFrame(
++    scoped_refptr<VideoFrame> video_frame,
++    FrameResource* software_resource) {
++  TRACE_EVENT0("media", "VideoResourceUpdater::ReadbackHardwareFrame");
++  CHECK(software_resource->is_software());
++  if (!readback_context_provider_) {
++    return false;
++  }
++
++  auto* ri = readback_context_provider_->RasterInterface();
++  if (!ri || ri->GetGraphicsResetStatusKHR() != GL_NO_ERROR) {
++    return false;
++  }
++
++  const gfx::Size size = software_resource->size();
++  const gfx::ColorSpace color_space =
++      software_resource->shared_image()->color_space();
++  if (readback_shared_image_ &&
++      (readback_shared_image_->size() != size ||
++       readback_shared_image_->color_space() != color_space)) {
++    readback_shared_image_->UpdateDestructionSyncToken(readback_sync_token_);
++    readback_shared_image_.reset();
++  }
++  if (!readback_shared_image_) {
++    readback_shared_image_ =
++        readback_context_provider_->SharedImageInterface()->CreateSharedImage(
++            {viz::SinglePlaneFormat::kBGRA_8888, size, color_space,
++             kTopLeft_GrSurfaceOrigin, kPremul_SkAlphaType,
++             gpu::SHARED_IMAGE_USAGE_RASTER_READ |
++                 gpu::SHARED_IMAGE_USAGE_RASTER_WRITE,
++             "VideoFrameReadback"},
++            gpu::kNullSurfaceHandle);
++    if (!readback_shared_image_) {
++      return false;
++    }
++    readback_sync_token_ = readback_shared_image_->creation_sync_token();
++  }
++
++  std::unique_ptr<gpu::RasterScopedAccess> dest_access =
++      readback_shared_image_->BeginRasterAccess(ri, readback_sync_token_,
++                                                /*readonly=*/false);
++  std::unique_ptr<gpu::RasterScopedAccess> source_access =
++      video_frame->shared_image()->BeginRasterAccess(
++          ri, video_frame->acquire_sync_token(), /*readonly=*/true);
++  ri->CopySharedImage(video_frame->shared_image()->mailbox(),
++                      readback_shared_image_->mailbox(),
++                      gfx::Rect(video_frame->coded_size()), gfx::Rect(size));
++  readback_sync_token_ =
++      gpu::RasterScopedAccess::EndAccess(std::move(dest_access));
++  WaitAndReplaceSyncTokenClient client(ri, std::move(source_access));
++  video_frame->UpdateReleaseSyncToken(&client);
++
++  std::unique_ptr<gpu::RasterScopedAccess> access =
++      readback_shared_image_->BeginRasterAccess(ri, readback_sync_token_,
++                                                /*readonly=*/true);
++  SkPixmap pixmap = software_resource->pixmap();
++  const bool success = ri->ReadbackImagePixels(
++      readback_shared_image_->mailbox(), size,
++      pixmap.info().makeColorSpace(color_space.ToSkColorSpace()),
++      pixmap.rowBytes(), /*src_x=*/0, /*src_y=*/0, /*plane_index=*/0,
++      pixmap.writable_addr());
++  readback_sync_token_ = gpu::RasterScopedAccess::EndAccess(std::move(access));
++  return success;
++}
++
+ bool VideoResourceUpdater::WriteRGBPixelsToTexture(
+     scoped_refptr<VideoFrame> video_frame,
+     FrameResource* hardware_resource) {
+@@ -1178,7 +1261,7 @@ VideoFrameExternalResource VideoResourceUpdater::CreateForSoftwareFrame(
+   TRACE_EVENT0("media", "VideoResourceUpdater::CreateForSoftwareFrame");
+   const VideoPixelFormat input_frame_format = video_frame->format();
+   size_t bits_per_channel = video_frame->BitDepth();
+-  DCHECK(IsYuvPlanar(input_frame_format) ||
++  DCHECK(video_frame->HasSharedImage() || IsYuvPlanar(input_frame_format) ||
+          input_frame_format == PIXEL_FORMAT_Y16 ||
+          input_frame_format == PIXEL_FORMAT_RGBAF16 ||
+          IsFrameFormat32BitRGB(input_frame_format));
+@@ -1231,6 +1314,23 @@ VideoFrameExternalResource VideoResourceUpdater::CreateForSoftwareFrame(
+     return VideoFrameExternalResource();
+   }
+ 
++  if (video_frame->HasSharedImage() && !max_readback_size_.IsEmpty()) {
++    const gfx::Size visible_size = video_frame->visible_rect().size();
++    const float scale = std::min(
++        static_cast<float>(max_readback_size_.width()) / visible_size.width(),
++        static_cast<float>(max_readback_size_.height()) /
++            visible_size.height());
++    if (scale < 1.0f) {
++      const gfx::Size coded_size = output_resource_size;
++      output_resource_size = gfx::ScaleToCeiledSize(coded_size, scale);
++      resource_scale_ = gfx::Vector2dF(
++          static_cast<float>(output_resource_size.width()) /
++              coded_size.width(),
++          static_cast<float>(output_resource_size.height()) /
++              coded_size.height());
++    }
++  }
++
+   // Delete recycled resources that are the wrong format or wrong size.
+   auto can_delete_resource_fn =
+       [output_si_format, output_resource_size, output_color_space,
+@@ -1261,7 +1361,12 @@ VideoFrameExternalResource VideoResourceUpdater::CreateForSoftwareFrame(
+   if (output_si_format.is_single_plane()) {
+     if (!frame_resource->Matches(video_frame->unique_id())) {
+       // We need to transfer data from |video_frame| to the frame_resource.
+-      if (software_compositor()) {
++      if (video_frame->HasSharedImage()) {
++        if (!ReadbackHardwareFrame(video_frame, frame_resource)) {
++          frame_resource->remove_ref();
++          return VideoFrameExternalResource();
++        }
++      } else if (software_compositor()) {
+         TransferRGBPixelsToPaintCanvas(video_frame, frame_resource);
+       } else {
+         if (!WriteRGBPixelsToTexture(video_frame, frame_resource)) {

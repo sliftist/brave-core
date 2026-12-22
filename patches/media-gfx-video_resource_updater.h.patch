@@ -1,0 +1,46 @@
+diff --git a/media/gfx/video_resource_updater.h b/media/gfx/video_resource_updater.h
+index f6f15887843c6622d19cdf6f2bf316f38670da7a..a4e326a798cad8e78fdc071464e7de038a603782 100644
+--- a/media/gfx/video_resource_updater.h
++++ b/media/gfx/video_resource_updater.h
+@@ -82,7 +82,8 @@ class MEDIA_EXPORT VideoResourceUpdater
+       viz::ClientResourceProvider* resource_provider,
+       scoped_refptr<gpu::SharedImageInterface> shared_image_interface,
+       bool use_gpu_memory_buffer_resources,
+-      int max_resource_size);
++      int max_resource_size,
++      viz::RasterContextProvider* readback_context_provider = nullptr);
+ 
+   VideoResourceUpdater(const VideoResourceUpdater&) = delete;
+   VideoResourceUpdater& operator=(const VideoResourceUpdater&) = delete;
+@@ -96,7 +97,8 @@ class MEDIA_EXPORT VideoResourceUpdater
+   // 2. AppendQuad(): Add DrawQuad to CompositorFrame for video.
+   // 3. ReleaseFrameResource(): After the CompositorFrame has been submitted,
+   //    remove imported resource from viz::ClientResourceProvider.
+-  void ObtainFrameResource(scoped_refptr<VideoFrame> video_frame);
++  void ObtainFrameResource(scoped_refptr<VideoFrame> video_frame,
++                           const gfx::Size& max_readback_size = gfx::Size());
+   void ReleaseFrameResource();
+   // Appends a quad representing |frame| to |render_pass|.
+   // At most one quad is expected to be appended, this is enforced by the users
+@@ -175,6 +177,9 @@ class MEDIA_EXPORT VideoResourceUpdater
+   void TransferRGBPixelsToPaintCanvas(scoped_refptr<VideoFrame> video_frame,
+                                       FrameResource* frame_resource);
+ 
++  bool ReadbackHardwareFrame(scoped_refptr<VideoFrame> video_frame,
++                             FrameResource* software_resource);
++
+   // Write/copy RGB pixels from video frame to hardware resource through
+   // WritePixels or TexSubImage2D.
+   bool WriteRGBPixelsToTexture(scoped_refptr<VideoFrame> video_frame,
+@@ -211,6 +216,11 @@ class MEDIA_EXPORT VideoResourceUpdater
+       resource_provider_;
+   const bool use_gpu_memory_buffer_resources_;
+   const int max_resource_size_;
++  const raw_ptr<viz::RasterContextProvider> readback_context_provider_;
++  scoped_refptr<gpu::ClientSharedImage> readback_shared_image_;
++  gpu::SyncToken readback_sync_token_;
++  gfx::Size max_readback_size_;
++  gfx::Vector2dF resource_scale_{1.0f, 1.0f};
+   const int tracing_id_;
+   std::unique_ptr<PaintCanvasVideoRenderer> video_renderer_;
+   uint32_t next_plane_resource_id_ = 1;

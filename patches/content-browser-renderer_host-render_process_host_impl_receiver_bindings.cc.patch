@@ -1,0 +1,15 @@
+diff --git a/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc b/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc
+index 203ededeac9e57fa17a3a068a5c0120cc1b11671..754f94e3270b966d2ca5a7eb00c864ed52a22314 100644
+--- a/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc
++++ b/content/browser/renderer_host/render_process_host_impl_receiver_bindings.cc
+@@ -253,8 +253,8 @@ void RenderProcessHostImpl::RegisterMojoInterfaces() {
+       registry.get(), base::BindRepeating(&viz::GpuClient::Add,
+                                           base::Unretained(gpu_client_.get())));
+ 
+-  registry->AddInterface(
+-      base::BindRepeating(&GpuDataManagerImpl::BindReceiver));
++  registry->AddInterface(base::BindRepeating(&GpuDataManagerImpl::BindReceiver,
++                                             GetDeprecatedID()));
+ 
+   // Note, the base::Unretained() is safe because the target object has an IO
+   // thread deleter and the callback is also targeting the IO thread.  When

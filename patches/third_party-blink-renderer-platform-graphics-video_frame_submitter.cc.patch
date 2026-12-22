@@ -1,0 +1,15 @@
+diff --git a/third_party/blink/renderer/platform/graphics/video_frame_submitter.cc b/third_party/blink/renderer/platform/graphics/video_frame_submitter.cc
+index 6d0152472ebea397308e3e05b37c5461ff3df5e5..fe7b5c30300a2704ee45d09e0f59d45a09f6db90 100644
+--- a/third_party/blink/renderer/platform/graphics/video_frame_submitter.cc
++++ b/third_party/blink/renderer/platform/graphics/video_frame_submitter.cc
+@@ -615,6 +615,10 @@ void VideoFrameSubmitter::OnReceivedContextProvider(
+       return;
+     }
+ 
++    if (MaybeAcceptContextProvider(std::move(context_provider))) {
++      context_provider_->AddObserver(this);
++      resource_provider_->SetReadbackContextProvider(context_provider_.get());
++    }
+     resource_provider_->Initialize(nullptr, shared_image_interface_);
+     if (frame_sink_id_.is_valid()) {
+       StartSubmitting();

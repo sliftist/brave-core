@@ -1,0 +1,13 @@
+diff --git a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h
+index 9f37df31b60965828f0398a39e288af43de65e48..d9b232c2a79881195f0873981d70b3663a353f23 100644
+--- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h
++++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h
+@@ -191,7 +191,7 @@ class CORE_EXPORT OffscreenCanvas final
+   UkmParameters GetUkmParameters() override;
+   bool IsWebGL1Enabled() const override { return true; }
+   bool IsWebGL2Enabled() const override { return true; }
+-  bool IsWebGLBlocked() const override { return false; }
++  bool IsWebGLBlocked() const override;
+   void NotifyGpuContextLost() override;
+   void SetNeedsCompositingUpdate() override {}
+ 

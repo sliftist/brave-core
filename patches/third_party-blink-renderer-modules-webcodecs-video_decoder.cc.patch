@@ -1,0 +1,15 @@
+diff --git a/third_party/blink/renderer/modules/webcodecs/video_decoder.cc b/third_party/blink/renderer/modules/webcodecs/video_decoder.cc
+index 12a8eaa37dd44b582bf04b2f8235ad9d9816a86f..da59eceed53247ac07dbdf654de8c19b1a62399d 100644
+--- a/third_party/blink/renderer/modules/webcodecs/video_decoder.cc
++++ b/third_party/blink/renderer/modules/webcodecs/video_decoder.cc
+@@ -331,7 +331,9 @@ ScriptPromise<VideoDecoderSupport> VideoDecoder::isConfigSupported(
+     // `SequencedTaskRunner::GetCurrentDefault()` or on the media thread, which
+     // are not paused or frozen with the ExecutionContext. Bind explicitly to an
+     // ExecutionContext task runner.
+-    RetrieveGpuFactoriesWithKnownDecoderSupport(blink::OutputCB(
++    RetrieveGpuFactoriesWithKnownDecoderSupport(
++        ExecutionContext::From(script_state)->Url(), GpuVideoIntent::kQuery,
++        blink::OutputCB(
+         base::BindPostTask(ExecutionContext::From(script_state)
+                                ->GetTaskRunner(TaskType::kInternalDefault),
+                            ConvertToBaseOnceCallback(CrossThreadBindOnce(

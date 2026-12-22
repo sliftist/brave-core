@@ -1,0 +1,52 @@
+diff --git a/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.cc b/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.cc
+index b0264af202fe5850f89961edfe9f6a2cd83bf501..81c7d5cbb91ea453d656f8d652d68fdaa9a740d7 100644
+--- a/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.cc
++++ b/third_party/blink/renderer/platform/graphics/video_frame_resource_provider.cc
+@@ -53,7 +53,13 @@ void VideoFrameResourceProvider::Initialize(
+   resource_updater_ = std::make_unique<media::VideoResourceUpdater>(
+       media_context_provider, resource_provider_.get(),
+       std::move(shared_image_interface),
+-      settings_.use_gpu_memory_buffer_resources, max_texture_size);
++      settings_.use_gpu_memory_buffer_resources, max_texture_size,
++      readback_context_provider_);
++}
++
++void VideoFrameResourceProvider::SetReadbackContextProvider(
++    viz::RasterContextProvider* readback_context_provider) {
++  readback_context_provider_ = readback_context_provider;
+ }
+ 
+ void VideoFrameResourceProvider::OnContextLost() {
+@@ -63,6 +69,7 @@ void VideoFrameResourceProvider::OnContextLost() {
+     resource_provider_->ShutdownAndReleaseAllResources();
+   resource_provider_ = nullptr;
+   context_provider_ = nullptr;
++  readback_context_provider_ = nullptr;
+ }
+ 
+ void VideoFrameResourceProvider::AppendQuads(
+@@ -74,6 +81,12 @@ void VideoFrameResourceProvider::AppendQuads(
+   DCHECK(resource_updater_);
+   DCHECK(resource_provider_);
+ 
++  gfx::Size max_readback_size = max_readback_size_;
++  if (media_transform.rotation == media::VIDEO_ROTATION_90 ||
++      media_transform.rotation == media::VIDEO_ROTATION_270) {
++    max_readback_size.Transpose();
++  }
++
+   // When obtaining frame resources, we end up having to wait. See
+   // https://crbug/878070.
+   // Unfortunately, we have no idea if blocking is allowed on the current thread
+@@ -83,9 +96,9 @@ void VideoFrameResourceProvider::AppendQuads(
+   // are.  So, we use ScopedAllow only if we're told that we should do so.
+   if (use_sync_primitives_) {
+     base::ScopedAllowBaseSyncPrimitives allow_base_sync_primitives;
+-    resource_updater_->ObtainFrameResource(frame);
++    resource_updater_->ObtainFrameResource(frame, max_readback_size);
+   } else {
+-    resource_updater_->ObtainFrameResource(frame);
++    resource_updater_->ObtainFrameResource(frame, max_readback_size);
+   }
+ 
+   auto transform = gfx::Transform();
