@@ -1,0 +1,18 @@
+diff --git a/gpu/command_buffer/service/external_semaphore_pool.cc b/gpu/command_buffer/service/external_semaphore_pool.cc
+index e05074b5e136a04747d36558014e11609aa5da09..2d7a15b6121685501ca9059e8e41e7a3b9b36c7a 100644
+--- a/gpu/command_buffer/service/external_semaphore_pool.cc
++++ b/gpu/command_buffer/service/external_semaphore_pool.cc
+@@ -84,10 +84,12 @@ void ExternalSemaphorePool::ReturnSemaphoresWithFenceHelper(
+       [](base::WeakPtr<ExternalSemaphorePool> pool,
+          std::vector<ExternalSemaphore> semaphores,
+          VulkanDeviceQueue* device_queue, bool device_lost) {
+-        if (pool)
++        if (pool) {
+           pool->ReturnSemaphores(std::move(semaphores));
++        }
+       },
+       weak_ptr_factory_.GetWeakPtr(), std::move(semaphores)));
++  shared_context_state_->ScheduleVulkanCleanup();
+ }
+ 
+ }  // namespace gpu

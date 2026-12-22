@@ -1,0 +1,12 @@
+diff --git a/gpu/command_buffer/service/raster_decoder.cc b/gpu/command_buffer/service/raster_decoder.cc
+index e2df660150e0ae596d06d6d6cbb81150b74f4c67..3889a510cbc99f62e5fbc55447287623eb6dcca7 100644
+--- a/gpu/command_buffer/service/raster_decoder.cc
++++ b/gpu/command_buffer/service/raster_decoder.cc
+@@ -2487,6 +2487,7 @@ void RasterDecoderImpl::DoReadbackARGBImagePixelsINTERNAL(
+   auto helper_result =
+       helper.ReadPixels(src_x, src_y, plane_index, row_bytes, dst_info,
+                         pixel_address, std::move(source_shared_image));
++  shared_context_state_->ScheduleVulkanCleanup();
+   // A device reset that occurs while the readback executes can complete it
+   // without error while the destination was never written on certain GPUs. If
+   // the robustness extension reports a reset, scrub the destination and refuse

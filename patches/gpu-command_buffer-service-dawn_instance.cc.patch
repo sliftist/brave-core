@@ -1,0 +1,100 @@
+diff --git a/gpu/command_buffer/service/dawn_instance.cc b/gpu/command_buffer/service/dawn_instance.cc
+index 6595d926c28d45128c06c44ec87128ebdfb69e2e..0af994dfb8fbe8d4f55833381a89fe6b7e4ed4c1 100644
+--- a/gpu/command_buffer/service/dawn_instance.cc
++++ b/gpu/command_buffer/service/dawn_instance.cc
+@@ -6,13 +6,16 @@
+ 
+ #include <dawn/webgpu_cpp.h>
+ 
++#include <array>
+ #include <utility>
+ 
+ #include "base/base_paths.h"
+ #include "base/check.h"
+ #include "base/files/file_path.h"
++#include "base/no_destructor.h"
+ #include "base/path_service.h"
+ #include "base/strings/string_split.h"
++#include "base/synchronization/lock.h"
+ #include "build/buildflag.h"
+ #include "gpu/config/gpu_finch_features.h"
+ #include "gpu/config/gpu_preferences.h"
+@@ -26,6 +29,29 @@ namespace gpu::webgpu {
+ 
+ namespace {
+ 
++constexpr size_t kSafetyLevelCount = 3;
++
++base::Lock& GetSharedWebGPUInstancesLock() {
++  static base::NoDestructor<base::Lock> lock;
++  return *lock;
++}
++
++std::array<DawnInstance*, kSafetyLevelCount>& GetSharedWebGPUInstances() {
++  static std::array<DawnInstance*, kSafetyLevelCount> instances = {};
++  return instances;
++}
++
++size_t SafetyLevelIndex(SafetyLevel level) {
++  switch (level) {
++    case SafetyLevel::kSafe:
++      return 0;
++    case SafetyLevel::kSafeExperimental:
++      return 1;
++    case SafetyLevel::kUnsafe:
++      return 2;
++  }
++}
++
+ SafetyLevel GetWebGPUSafetyLevel(const GpuPreferences& gpu_preferences) {
+   if (gpu_preferences.enable_unsafe_webgpu) {
+     return SafetyLevel::kUnsafe;
+@@ -49,20 +75,39 @@ DawnInstance::DawnInstance(const WGPUInstanceDescriptor* desc,
+ }
+ 
+ DawnInstance::~DawnInstance() {
+-  // The underlying Dawn instance may outlive this wrapper, so make sure that it
+-  // no longer references `platform_` which is destroyed with this wrapper.
++  {
++    base::AutoLock auto_lock(GetSharedWebGPUInstancesLock());
++    auto& instances = GetSharedWebGPUInstances();
++    size_t idx = SafetyLevelIndex(safety_level_);
++    if (instances[idx] == this) {
++      instances[idx] = nullptr;
++    }
++  }
+   DisconnectDawnPlatform();
+ }
+ 
+-// static
+ scoped_refptr<DawnInstance> DawnInstance::CreateForWebGPU(
+     const GpuPreferences& gpu_preferences) {
+-  return Create(std::make_unique<DawnPlatform>(
+-                    /*progress_reporter=*/nullptr,
+-                    /*uma_prefix=*/"GPU.WebGPU.",
+-                    /*record_cache_count_uma=*/false),
+-                gpu_preferences, GetWebGPUSafetyLevel(gpu_preferences),
+-                /*dawn_instance_descriptor=*/nullptr);
++  const SafetyLevel safety = GetWebGPUSafetyLevel(gpu_preferences);
++  const size_t idx = SafetyLevelIndex(safety);
++  {
++    base::AutoLock auto_lock(GetSharedWebGPUInstancesLock());
++    DawnInstance* existing = GetSharedWebGPUInstances()[idx];
++    if (existing) {
++      return base::WrapRefCounted(existing);
++    }
++  }
++  scoped_refptr<DawnInstance> created =
++      Create(std::make_unique<DawnPlatform>(nullptr, "GPU.WebGPU.", false),
++             gpu_preferences, safety, nullptr);
++  {
++    base::AutoLock auto_lock(GetSharedWebGPUInstancesLock());
++    auto& slot = GetSharedWebGPUInstances()[idx];
++    if (!slot) {
++      slot = created.get();
++    }
++  }
++  return created;
+ }
+ 
+ // static

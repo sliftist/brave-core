@@ -1,0 +1,18 @@
+diff --git a/gpu/vulkan/vulkan_fence_helper.h b/gpu/vulkan/vulkan_fence_helper.h
+index e5c6a017fabfdedb4eba6e888b085b490a3347c1..2b77c1470c34d0150c348e505ed7f6f8c672a92e 100644
+--- a/gpu/vulkan/vulkan_fence_helper.h
++++ b/gpu/vulkan/vulkan_fence_helper.h
+@@ -129,6 +129,13 @@ class COMPONENT_EXPORT(VULKAN) VulkanFenceHelper {
+   // (e.g. when the whole application is backgrounded on Android).
+   void PerformImmediateCleanup();
+ 
++  bool HasUnfencedCleanupTasks() const {
++    return !tasks_pending_fence_.empty();
++  }
++  bool HasPendingCleanupTasks() const {
++    return !tasks_pending_fence_.empty() || !cleanup_tasks_.empty();
++  }
++
+  private:
+   const raw_ptr<VulkanDeviceQueue> device_queue_;
+ 

@@ -1,0 +1,13 @@
+diff --git a/gpu/command_buffer/service/shared_context_state.h b/gpu/command_buffer/service/shared_context_state.h
+index 7082be89cd002ccf07771a6f7f803a0fa60045a8..0987e8a9b0843a1398c0c25078c3965f14a3a4d3 100644
+--- a/gpu/command_buffer/service/shared_context_state.h
++++ b/gpu/command_buffer/service/shared_context_state.h
+@@ -153,6 +153,8 @@ class GPU_GLES2_EXPORT SharedContextState
+   bool FlushWriteAccess(SkiaImageRepresentation::ScopedWriteAccess* access);
+   bool SubmitIfNecessary(std::vector<GrBackendSemaphore> signal_semaphores,
+                          bool need_graphite_submit);
++  void ScheduleVulkanCleanup();
++  void PollVulkanCleanup();
+ 
+   // Sets the active SharedContextState for the calling thread using
+   // thread-local storage. This is typically set by the thread owner (such as

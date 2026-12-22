@@ -1,0 +1,28 @@
+diff --git a/gpu/ipc/service/gpu_channel_manager.cc b/gpu/ipc/service/gpu_channel_manager.cc
+index 7e3abffe479ad83cba34742d01afe4df8cc33172..ab3dc2a54fc1e72eea2c2e339187abe72134fc0e 100644
+--- a/gpu/ipc/service/gpu_channel_manager.cc
++++ b/gpu/ipc/service/gpu_channel_manager.cc
+@@ -855,18 +855,13 @@ void GpuChannelManager::PerformImmediateCleanup() {
+   }
+ 
+ #if BUILDFLAG(ENABLE_VULKAN)
+-  if (shared_context_state_->GrContextIsVulkan() ||
+-      shared_context_state_->IsGraphiteVulkan()) {
+-    shared_context_state_->FlushAndSubmit(/*sync_to_cpu=*/true);
+-
+-    DCHECK(vulkan_context_provider_);
++  if (vulkan_context_provider_) {
++    if (shared_context_state_->IsUsingGL() && !gl::GLContext::GetCurrent()) {
++      shared_context_state_->MakeCurrent(nullptr, true);
++    }
++    shared_context_state_->FlushAndSubmit(true);
+     auto* fence_helper =
+         vulkan_context_provider_->GetDeviceQueue()->GetFenceHelper();
+-
+-    // PerformImmediateCleanup will ensure that all GPU work that was submitted
+-    // before is finished before releasing resoucres, but skia might have
+-    // recorded and not yet submitted work that reference them, so this must be
+-    // called after GrContext::submit (or flushAndSubmit).
+     fence_helper->PerformImmediateCleanup();
+   }
+ #endif

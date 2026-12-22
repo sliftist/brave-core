@@ -1,0 +1,52 @@
+diff --git a/gpu/command_buffer/service/shared_image/external_vk_image_backing.cc b/gpu/command_buffer/service/shared_image/external_vk_image_backing.cc
+index f4a9b6ac3c57b261d60831c85f54ae24ee67e7a6..6b8576a7cb8aa4c4050c2dc2914d249a12647072 100644
+--- a/gpu/command_buffer/service/shared_image/external_vk_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/external_vk_image_backing.cc
+@@ -426,9 +426,14 @@ ExternalVkImageBacking::~ExternalVkImageBacking() {
+     semaphores.emplace_back(std::move(write_semaphore_));
+   }
+ 
+-  if (!semaphores.empty() && !context_state()->gr_context()->abandoned()) {
+-    WaitSemaphoresOnGrContext(context_state()->gr_context(), &semaphores);
++  if (!semaphores.empty() && context_state()->gr_context() &&
++      !context_state()->gr_context()->abandoned()) {
++    if (context_state()->GrContextIsVulkan()) {
++      WaitSemaphoresOnGrContext(context_state()->gr_context(), &semaphores);
++    }
+     ReturnPendingSemaphoresWithFenceHelper(std::move(semaphores));
++  } else if (!pending_semaphores_.empty()) {
++    ReturnPendingSemaphoresWithFenceHelper({});
+   }
+ 
+   for (auto& vk_texture : vk_textures_) {
+@@ -438,7 +443,6 @@ ExternalVkImageBacking::~ExternalVkImageBacking() {
+   vk_textures_.clear();
+ 
+   if (!gl_textures_.empty()) {
+-    // Ensure that a context is current before glDeleteTexture().
+     MakeGLContextCurrent();
+     if (!have_context()) {
+       for (auto& gl_texture : gl_textures_) {
+@@ -447,6 +451,8 @@ ExternalVkImageBacking::~ExternalVkImageBacking() {
+     }
+     gl_textures_.clear();
+   }
++
++  context_state()->ScheduleVulkanCleanup();
+ }
+ 
+ std::vector<GLenum> ExternalVkImageBacking::GetVkImageLayoutsForGL() {
+@@ -745,11 +751,11 @@ void ExternalVkImageBacking::ReleaseSemaphoresWithFenceHelper(
+          std::vector<ExternalSemaphore>, VulkanDeviceQueue* device_queue,
+          bool device_lost) {
+         if (!gl::GLContext::GetCurrent()) {
+-          shared_context_state->MakeCurrent(/*surface=*/nullptr,
+-                                            /*needs_gl=*/true);
++          shared_context_state->MakeCurrent(nullptr, true);
+         }
+       },
+       context_state_, std::move(semaphores)));
++  context_state_->ScheduleVulkanCleanup();
+ }
+ 
+ scoped_refptr<gfx::NativePixmap> ExternalVkImageBacking::GetNativePixmap() {

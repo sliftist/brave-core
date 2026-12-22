@@ -1,0 +1,94 @@
+diff --git a/components/viz/service/display/software_renderer.h b/components/viz/service/display/software_renderer.h
+index 34b97b6d27986367539729a5813382273e85d063..2ae2a8b47ba9e724fd18b927816071bf0d9f7e0d 100644
+--- a/components/viz/service/display/software_renderer.h
++++ b/components/viz/service/display/software_renderer.h
+@@ -6,13 +6,23 @@
+ #define COMPONENTS_VIZ_SERVICE_DISPLAY_SOFTWARE_RENDERER_H_
+ 
+ #include <memory>
++#include <optional>
++#include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/ref_counted.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/synchronization/lock.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "build/build_config.h"
+ #include "components/viz/common/quads/aggregated_render_pass.h"
+ #include "components/viz/service/display/direct_renderer.h"
+ #include "components/viz/service/display/display_resource_provider_software.h"
++#include "components/viz/service/display/output_surface_frame.h"
+ #include "components/viz/service/viz_service_export.h"
++#include "third_party/skia/include/core/SkPicture.h"
++#include "third_party/skia/include/core/SkPictureRecorder.h"
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/latency/latency_info.h"
+ 
+@@ -80,6 +90,51 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+     SkBitmap bitmap;
+     gfx::Rect drawn_rect;
+   };
++  struct AsyncPassDraw {
++    AsyncPassDraw();
++    AsyncPassDraw(AsyncPassDraw&&);
++    AsyncPassDraw& operator=(AsyncPassDraw&&);
++    ~AsyncPassDraw();
++
++    SkBitmap target_bitmap;
++    bool has_target_bitmap = false;
++    raw_ptr<SkCanvas, DanglingUntriaged> root_canvas = nullptr;
++    sk_sp<SkPicture> picture;
++  };
++  struct AsyncFrameState : public base::RefCountedThreadSafe<AsyncFrameState> {
++    AsyncFrameState();
++
++    base::Lock lock;
++    std::vector<AsyncPassDraw> passes;
++    bool completed = false;
++    bool cancelled = false;
++
++   private:
++    friend class base::RefCountedThreadSafe<AsyncFrameState>;
++    ~AsyncFrameState();
++  };
++  struct PendingAsyncFrame {
++    PendingAsyncFrame();
++    ~PendingAsyncFrame();
++
++    scoped_refptr<AsyncFrameState> state;
++    std::vector<
++        std::unique_ptr<DisplayResourceProviderSoftware::ScopedReadLockSkImage>>
++        resource_locks;
++    bool had_root_canvas = false;
++    bool has_swap = false;
++    OutputSurfaceFrame output_frame;
++  };
++
++  static void ReplayAsyncFrameOnWorker(scoped_refptr<AsyncFrameState> state);
++  void FinalizeActiveAsyncPass();
++  void CompleteInFlightAsyncFrame();
++  void DrainAsyncWork(bool discard_pending);
++  const SkImage* LockResourceForDraw(
++      ResourceId resource_id,
++      std::optional<DisplayResourceProviderSoftware::ScopedReadLockSkImage>&
++          sync_lock);
++  bool CanRecordFrameAsync() const;
+   void ClearCanvas(SkColor color);
+   void ClearFramebuffer();
+   void SetClipRect(const gfx::Rect& rect);
+@@ -144,6 +199,13 @@ class VIZ_SERVICE_EXPORT SoftwareRenderer : public DirectRenderer {
+   SkPaint current_paint_;
+   SkSamplingOptions current_sampling_;
+   std::unique_ptr<SkCanvas> current_framebuffer_canvas_;
++
++  scoped_refptr<base::SequencedTaskRunner> worker_task_runner_;
++  std::unique_ptr<SkPictureRecorder> active_picture_recorder_;
++  AsyncPassDraw active_async_pass_;
++  std::unique_ptr<PendingAsyncFrame> recording_async_frame_;
++  std::unique_ptr<PendingAsyncFrame> in_flight_async_frame_;
++  base::WeakPtrFactory<SoftwareRenderer> async_weak_factory_{this};
+ };
+ 
+ }  // namespace viz

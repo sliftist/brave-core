@@ -1,0 +1,437 @@
+diff --git a/components/viz/service/display/software_renderer.cc b/components/viz/service/display/software_renderer.cc
+index 7d7975e3a7226fa7c344f0480a016e4189fa337e..3271559cefaff6d72080f596f490eb48561f0c1e 100644
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -11,10 +11,13 @@
+ 
+ #include "base/check.h"
+ #include "base/feature_list.h"
++#include "base/functional/bind.h"
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/notreached.h"
+ #include "base/process/memory.h"
++#include "base/task/task_traits.h"
++#include "base/task/thread_pool.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
+ #include "cc/base/math_util.h"
+@@ -51,6 +54,7 @@
+ #include "third_party/skia/include/core/SkMatrix.h"
+ #include "third_party/skia/include/core/SkPath.h"
+ #include "third_party/skia/include/core/SkPathBuilder.h"
++#include "third_party/skia/include/core/SkPixelRef.h"
+ #include "third_party/skia/include/core/SkPixmap.h"
+ #include "third_party/skia/include/core/SkPoint.h"
+ #include "third_party/skia/include/core/SkShader.h"
+@@ -176,6 +180,42 @@ bool CanReplaceBlendModeWithSrcOverOnTransparentPass(SkBlendMode blend_mode) {
+ 
+ }  // namespace
+ 
++SoftwareRenderer::AsyncPassDraw::AsyncPassDraw() = default;
++SoftwareRenderer::AsyncPassDraw::AsyncPassDraw(AsyncPassDraw&&) = default;
++SoftwareRenderer::AsyncPassDraw& SoftwareRenderer::AsyncPassDraw::operator=(
++    AsyncPassDraw&&) = default;
++SoftwareRenderer::AsyncPassDraw::~AsyncPassDraw() = default;
++
++SoftwareRenderer::AsyncFrameState::AsyncFrameState() = default;
++SoftwareRenderer::AsyncFrameState::~AsyncFrameState() = default;
++
++SoftwareRenderer::PendingAsyncFrame::PendingAsyncFrame()
++    : state(base::MakeRefCounted<AsyncFrameState>()) {}
++SoftwareRenderer::PendingAsyncFrame::~PendingAsyncFrame() = default;
++
++void SoftwareRenderer::ReplayAsyncFrameOnWorker(
++    scoped_refptr<AsyncFrameState> state) {
++  base::AutoLock auto_lock(state->lock);
++  if (state->cancelled || state->completed) {
++    state->passes.clear();
++    return;
++  }
++  SkSurfaceProps props = skia::LegacyDisplayGlobals::GetSkSurfaceProps();
++  for (auto& pass : state->passes) {
++    if (!pass.picture) {
++      continue;
++    }
++    if (pass.has_target_bitmap) {
++      SkCanvas bitmap_canvas(pass.target_bitmap, props);
++      pass.picture->playback(&bitmap_canvas);
++    } else if (pass.root_canvas) {
++      pass.picture->playback(pass.root_canvas);
++    }
++  }
++  state->passes.clear();
++  state->completed = true;
++}
++
+ SoftwareRenderer::SoftwareRenderer(
+     const RendererSettings* settings,
+     const DebugRendererSettings* debug_settings,
+@@ -187,27 +227,156 @@ SoftwareRenderer::SoftwareRenderer(
+                      output_surface,
+                      resource_provider,
+                      overlay_processor),
+-      output_device_(output_surface->software_device()) {}
++      output_device_(output_surface->software_device()),
++      worker_task_runner_(base::ThreadPool::CreateSequencedTaskRunner(
++          {base::TaskPriority::USER_BLOCKING,
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN})) {}
+ 
+-SoftwareRenderer::~SoftwareRenderer() = default;
++SoftwareRenderer::~SoftwareRenderer() {
++  DrainAsyncWork(true);
++}
+ 
+ bool SoftwareRenderer::CanPartialSwap() {
+   return true;
+ }
+ 
++bool SoftwareRenderer::CanRecordFrameAsync() const {
++  if (!worker_task_runner_ || !current_frame()->render_passes_in_draw_order) {
++    return false;
++  }
++  for (const auto& pass : *current_frame()->render_passes_in_draw_order) {
++    if (!pass->copy_requests.empty()) {
++      return false;
++    }
++    for (const auto* quad : pass->quad_list) {
++      if (quad->material == DrawQuad::Material::kPictureContent) {
++        return false;
++      }
++      if (quad->material == DrawQuad::Material::kAggregatedRenderPass) {
++        const auto* rpdq = AggregatedRenderPassDrawQuad::MaterialCast(quad);
++        if (!rpdq->filters.IsEmpty() || !rpdq->backdrop_filters.IsEmpty()) {
++          return false;
++        }
++      }
++    }
++  }
++  return true;
++}
++
++void SoftwareRenderer::FinalizeActiveAsyncPass() {
++  if (!active_picture_recorder_) {
++    return;
++  }
++  current_canvas_ = nullptr;
++  active_async_pass_.picture =
++      active_picture_recorder_->finishRecordingAsPicture();
++  active_picture_recorder_.reset();
++  if (recording_async_frame_ && active_async_pass_.picture &&
++      (active_async_pass_.has_target_bitmap || active_async_pass_.root_canvas)) {
++    recording_async_frame_->state->passes.push_back(
++        std::move(active_async_pass_));
++  }
++  active_async_pass_ = AsyncPassDraw();
++}
++
++void SoftwareRenderer::CompleteInFlightAsyncFrame() {
++  if (!in_flight_async_frame_) {
++    return;
++  }
++  auto frame = std::move(in_flight_async_frame_);
++  frame->resource_locks.clear();
++  if (frame->had_root_canvas) {
++    output_device_->EndPaint();
++  }
++  if (frame->has_swap) {
++    output_surface_->SwapBuffers(std::move(frame->output_frame));
++  }
++}
++
++void SoftwareRenderer::DrainAsyncWork(bool discard_pending) {
++  FinalizeActiveAsyncPass();
++  if (recording_async_frame_) {
++    auto unswapped = std::move(recording_async_frame_);
++    if (!discard_pending) {
++      ReplayAsyncFrameOnWorker(unswapped->state);
++    } else {
++      unswapped->state->passes.clear();
++    }
++    unswapped->resource_locks.clear();
++    if (unswapped->had_root_canvas) {
++      output_device_->EndPaint();
++    }
++    root_canvas_ = nullptr;
++  }
++  if (in_flight_async_frame_) {
++    async_weak_factory_.InvalidateWeakPtrs();
++    {
++      base::AutoLock auto_lock(in_flight_async_frame_->state->lock);
++      if (discard_pending && !in_flight_async_frame_->state->completed) {
++        in_flight_async_frame_->state->cancelled = true;
++        in_flight_async_frame_->state->passes.clear();
++      }
++    }
++    if (!discard_pending) {
++      ReplayAsyncFrameOnWorker(in_flight_async_frame_->state);
++    }
++    if (discard_pending) {
++      auto discarded = std::move(in_flight_async_frame_);
++      discarded->resource_locks.clear();
++      if (discarded->had_root_canvas) {
++        output_device_->EndPaint();
++      }
++    } else {
++      CompleteInFlightAsyncFrame();
++    }
++  }
++}
++
++const SkImage* SoftwareRenderer::LockResourceForDraw(
++    ResourceId resource_id,
++    std::optional<DisplayResourceProviderSoftware::ScopedReadLockSkImage>&
++        sync_lock) {
++  if (recording_async_frame_) {
++    auto lock = std::make_unique<
++        DisplayResourceProviderSoftware::ScopedReadLockSkImage>(
++        resource_provider(), resource_id);
++    if (!lock->valid()) {
++      return nullptr;
++    }
++    const SkImage* image = lock->sk_image();
++    recording_async_frame_->resource_locks.push_back(std::move(lock));
++    return image;
++  }
++  sync_lock.emplace(resource_provider(), resource_id);
++  if (!sync_lock->valid()) {
++    return nullptr;
++  }
++  return sync_lock->sk_image();
++}
++
+ void SoftwareRenderer::BeginDrawingFrame() {
+   TRACE_EVENT0("viz", "SoftwareRenderer::BeginDrawingFrame");
++  DrainAsyncWork(false);
++  if (CanRecordFrameAsync()) {
++    recording_async_frame_ = std::make_unique<PendingAsyncFrame>();
++  }
+ }
+ 
+ void SoftwareRenderer::FinishDrawingFrame() {
+   TRACE_EVENT0("viz", "SoftwareRenderer::FinishDrawingFrame");
+-  // `current_canvas_` may be pointing to `current_framebuffer_canvas_`. Make
+-  // sure to reset it before destroying `current_framebuffer_canvas_`.
++  FinalizeActiveAsyncPass();
++  current_paint_.reset();
+   current_canvas_ = nullptr;
+   current_framebuffer_canvas_.reset();
+ 
+-  if (root_canvas_)
++  if (recording_async_frame_) {
++    root_canvas_ = nullptr;
++    return;
++  }
++
++  if (root_canvas_) {
+     output_device_->EndPaint();
++  }
+   root_canvas_ = nullptr;
+ }
+ 
+@@ -217,6 +386,19 @@ void SoftwareRenderer::SwapBuffers(SwapFrameData swap_frame_data) {
+   OutputSurfaceFrame output_frame;
+   output_frame.latency_info = std::move(swap_frame_data.latency_info);
+   output_frame.data = std::move(swap_frame_data.frame_data);
++
++  if (recording_async_frame_) {
++    recording_async_frame_->has_swap = true;
++    recording_async_frame_->output_frame = std::move(output_frame);
++    scoped_refptr<AsyncFrameState> state = recording_async_frame_->state;
++    in_flight_async_frame_ = std::move(recording_async_frame_);
++    worker_task_runner_->PostTaskAndReply(
++        FROM_HERE, base::BindOnce(&ReplayAsyncFrameOnWorker, std::move(state)),
++        base::BindOnce(&SoftwareRenderer::CompleteInFlightAsyncFrame,
++                       async_weak_factory_.GetWeakPtr()));
++    return;
++  }
++
+   output_surface_->SwapBuffers(std::move(output_frame));
+ }
+ 
+@@ -240,12 +422,12 @@ void SoftwareRenderer::SetClipRect(const gfx::Rect& rect) {
+   // provided by Android or embedder app. And Chrome doesn't use
+   // SoftwareRenderer on Android.
+ #if !BUILDFLAG(IS_ANDROID)
+-  // SetClipRect is assumed to be applied temporarily, on an
+-  // otherwise-unclipped canvas.
+-  DCHECK_EQ(current_canvas_->getDeviceClipBounds().width(),
+-            current_canvas_->imageInfo().width());
+-  DCHECK_EQ(current_canvas_->getDeviceClipBounds().height(),
+-            current_canvas_->imageInfo().height());
++  if (!active_picture_recorder_) {
++    DCHECK_EQ(current_canvas_->getDeviceClipBounds().width(),
++              current_canvas_->imageInfo().width());
++    DCHECK_EQ(current_canvas_->getDeviceClipBounds().height(),
++              current_canvas_->imageInfo().height());
++  }
+ #endif
+   current_canvas_->clipRect(gfx::RectToSkRect(rect));
+   current_canvas_->setMatrix(current_matrix);
+@@ -299,6 +481,7 @@ void SoftwareRenderer::BeginDrawingRenderPass(
+     bool needs_clear,
+     const gfx::Rect& render_pass_update_rect,
+     const gfx::Size& viewport_size) {
++  FinalizeActiveAsyncPass();
+   if (render_pass == current_frame()->root_render_pass) {
+     DCHECK(!root_canvas_);
+ 
+@@ -307,18 +490,36 @@ void SoftwareRenderer::BeginDrawingRenderPass(
+     if (!root_canvas_) {
+       output_device_->EndPaint();
+     }
+-    // `current_canvas_` may be pointing to `current_framebuffer_canvas_`. Make
+-    // sure to re-assign it before destroying `current_framebuffer_canvas_`
+-    current_canvas_ = root_canvas_;
+     current_framebuffer_canvas_.reset();
++    if (recording_async_frame_ && root_canvas_) {
++      recording_async_frame_->had_root_canvas = true;
++      active_async_pass_.root_canvas = root_canvas_;
++      active_picture_recorder_ = std::make_unique<SkPictureRecorder>();
++      current_canvas_ = active_picture_recorder_->beginRecording(
++          SkRect::MakeWH(viewport_size.width(), viewport_size.height()));
++    } else {
++      if (recording_async_frame_) {
++        DrainAsyncWork(true);
++      }
++      current_canvas_ = root_canvas_;
++    }
+   } else {
+     auto it = render_pass_bitmaps_.find(render_pass->id);
+     CHECK(it != render_pass_bitmaps_.end());
+     SkBitmap& bitmap = it->second.bitmap;
+ 
+-    current_framebuffer_canvas_ = std::make_unique<SkCanvas>(
+-        bitmap, skia::LegacyDisplayGlobals::GetSkSurfaceProps());
+-    current_canvas_ = current_framebuffer_canvas_.get();
++    if (recording_async_frame_) {
++      current_framebuffer_canvas_.reset();
++      active_async_pass_.target_bitmap = bitmap;
++      active_async_pass_.has_target_bitmap = true;
++      active_picture_recorder_ = std::make_unique<SkPictureRecorder>();
++      current_canvas_ = active_picture_recorder_->beginRecording(
++          SkRect::MakeWH(bitmap.width(), bitmap.height()));
++    } else {
++      current_framebuffer_canvas_ = std::make_unique<SkCanvas>(
++          bitmap, skia::LegacyDisplayGlobals::GetSkSurfaceProps());
++      current_canvas_ = current_framebuffer_canvas_.get();
++    }
+   }
+ 
+   if (render_pass_update_rect == gfx::Rect(viewport_size)) {
+@@ -523,12 +724,12 @@ void SoftwareRenderer::DrawTextureQuad(const TextureDrawQuad* quad) {
+     return;
+   }
+ 
+-  DisplayResourceProviderSoftware::ScopedReadLockSkImage lock(
+-      resource_provider(), quad->resource_id);
+-
+-  if (!lock.valid())
++  std::optional<DisplayResourceProviderSoftware::ScopedReadLockSkImage>
++      sync_lock;
++  const SkImage* image = LockResourceForDraw(quad->resource_id, sync_lock);
++  if (!image) {
+     return;
+-  const SkImage* image = lock.sk_image();
++  }
+   gfx::RectF uv_rect = quad->GetUnnormalizedTexCoords(
+       gfx::Size(image->width(), image->height()));
+   gfx::RectF visible_uv_rect = cc::MathUtil::ScaleRectProportional(
+@@ -572,15 +773,15 @@ void SoftwareRenderer::DrawTextureQuad(const TextureDrawQuad* quad) {
+ DBG_FLAG_FBOOL("software.toggle.capture", software_toggle_capture)
+ 
+ void SoftwareRenderer::DrawTileQuad(const TileDrawQuad* quad) {
+-  // |resource_provider_| can be NULL in resourceless software draws, which
+-  // should never produce tile quads in the first place.
+   DCHECK(resource_provider_);
+   DCHECK(IsSoftwareResource(quad->resource_id));
+ 
+-  DisplayResourceProviderSoftware::ScopedReadLockSkImage lock(
+-      resource_provider(), quad->resource_id);
+-  if (!lock.valid())
++  std::optional<DisplayResourceProviderSoftware::ScopedReadLockSkImage>
++      sync_lock;
++  const SkImage* tile_image = LockResourceForDraw(quad->resource_id, sync_lock);
++  if (!tile_image) {
+     return;
++  }
+ 
+   gfx::RectF visible_tex_coord_rect = cc::MathUtil::ScaleRectProportional(
+       quad->tex_coord_rect, gfx::RectF(quad->rect),
+@@ -589,12 +790,12 @@ void SoftwareRenderer::DrawTileQuad(const TileDrawQuad* quad) {
+   SkSamplingOptions sampling(quad->nearest_neighbor ? SkFilterMode::kNearest
+                                                     : SkFilterMode::kLinear);
+   current_canvas_->drawImageRect(
+-      lock.sk_image(), uv_rect, gfx::RectToSkRect(quad->visible_rect), sampling,
++      tile_image, uv_rect, gfx::RectToSkRect(quad->visible_rect), sampling,
+       &current_paint_, SkCanvas::kStrict_SrcRectConstraint);
+ 
+   if (software_toggle_capture()) {
+     SkPixmap pixmap;
+-    if (lock.sk_image()->peekPixels(&pixmap)) {
++    if (tile_image->peekPixels(&pixmap)) {
+       int buff_id = 0;
+       auto& transform = quad->shared_quad_state->quad_to_target_transform;
+       auto display_rect = gfx::RectF(quad->visible_rect);
+@@ -662,23 +863,34 @@ void SoftwareRenderer::DrawRenderPassQuad(
+ 
+   sk_sp<SkShader> shader;
+   if (!filter_image) {
+-    if (!source_bitmap) {
+-      // There is no render pass backing bitmap and no filter that can possibly
+-      // draw pixels.
++    if (!source_bitmap || !source_bitmap->pixelRef()) {
+       return;
+     }
+-    shader = source_bitmap->makeShader(current_sampling_, content_mat);
++    SkPixelRef* pixel_ref = source_bitmap->pixelRef();
++    pixel_ref->ref();
++    sk_sp<SkImage> source_image = SkImages::RasterFromPixmap(
++        source_bitmap->pixmap(),
++        [](const void*, void* ctx) {
++          static_cast<SkPixelRef*>(ctx)->unref();
++        },
++        pixel_ref);
++    if (!source_image) {
++      return;
++    }
++    shader = source_image->makeShader(current_sampling_, content_mat);
+   } else {
+     shader = filter_image->makeShader(current_sampling_, content_mat);
+   }
+ 
+   if (quad->mask_resource_id()) {
+-    DisplayResourceProviderSoftware::ScopedReadLockSkImage mask_lock(
+-        resource_provider(), quad->mask_resource_id());
+-    if (!mask_lock.valid())
++    std::optional<DisplayResourceProviderSoftware::ScopedReadLockSkImage>
++        sync_mask_lock;
++    const SkImage* mask_image =
++        LockResourceForDraw(quad->mask_resource_id(), sync_mask_lock);
++    if (!mask_image) {
+       return;
++    }
+ 
+-    // Scale normalized uv rect into absolute texel coordinates.
+     SkRect mask_rect = gfx::RectFToSkRect(
+         gfx::ScaleRect(quad->mask_uv_rect, quad->mask_texture_size.width(),
+                        quad->mask_texture_size.height()));
+@@ -686,7 +898,7 @@ void SoftwareRenderer::DrawRenderPassQuad(
+     SkMatrix mask_mat = SkMatrix::RectToRect(mask_rect, dest_rect);
+ 
+     current_paint_.setMaskFilter(SkShaderMaskFilter::Make(
+-        mask_lock.sk_image()->makeShader(current_sampling_, mask_mat)));
++        mask_image->makeShader(current_sampling_, mask_mat)));
+   }
+ 
+   // If we have a backdrop filter shader, render its results first.
+@@ -912,6 +1124,9 @@ bool SoftwareRenderer::ReadPixelsIntoBlitDestination(
+ }
+ 
+ void SoftwareRenderer::DidChangeHasBackBuffers() {
++  if (!has_back_buffers_) {
++    DrainAsyncWork(true);
++  }
+   if (has_back_buffers_) {
+     output_surface_->EnsureBackbuffer();
+   } else {

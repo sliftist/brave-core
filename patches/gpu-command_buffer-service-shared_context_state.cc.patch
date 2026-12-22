@@ -1,0 +1,96 @@
+diff --git a/gpu/command_buffer/service/shared_context_state.cc b/gpu/command_buffer/service/shared_context_state.cc
+index 17f1eb2c76f9e62c549cd842f5f2cbd72d3231c6..4fcc40e053e88e9df418e726e251374f63271823 100644
+--- a/gpu/command_buffer/service/shared_context_state.cc
++++ b/gpu/command_buffer/service/shared_context_state.cc
+@@ -65,6 +65,7 @@
+ 
+ #include "gpu/command_buffer/service/vulkan_context_provider.h"
+ #include "gpu/vulkan/vulkan_device_queue.h"
++#include "gpu/vulkan/vulkan_fence_helper.h"
+ #include "gpu/vulkan/vulkan_implementation.h"
+ #include "gpu/vulkan/vulkan_util.h"
+ 
+@@ -887,13 +888,80 @@ bool SharedContextState::FlushAndSubmit(bool sync_to_cpu) {
+                                           : skgpu::graphite::SyncToCpu::kNo);
+     return flush_succeeded;
+   } else if (gr_context()) {
+-    return gr_context()
+-        ->flushAndSubmit(sync_to_cpu ? GrSyncCpu::kYes : GrSyncCpu::kNo)
+-        .fSuccess;
++    GrFlushInfo flush_info;
++    gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
++    GrDirectContext::FlushResult result = gr_context()->flush(flush_info);
++    result.fSuccess &=
++        gr_context()->submit(sync_to_cpu ? GrSyncCpu::kYes : GrSyncCpu::kNo);
++    return result.fSuccess;
+   }
+   return true;
+ }
+ 
++void SharedContextState::ScheduleVulkanCleanup() {
++#if BUILDFLAG(ENABLE_VULKAN)
++  if (!vk_context_provider_ || context_lost()) {
++    return;
++  }
++  auto* fence_helper =
++      vk_context_provider_->GetDeviceQueue()->GetFenceHelper();
++  if (GrContextIsVulkan() || IsGraphiteVulkan()) {
++    return;
++  }
++  if (gr_context()) {
++    if (IsUsingGL() && !gl::GLContext::GetCurrent() &&
++        !MakeCurrent(nullptr, true)) {
++      return;
++    }
++    gr_context()->checkAsyncWorkCompletion();
++    if (!fence_helper->HasUnfencedCleanupTasks()) {
++      return;
++    }
++    GrFlushInfo flush_info;
++    gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
++    gr_context()->flush(flush_info);
++    gr_context()->submit(GrSyncCpu::kNo);
++    return;
++  }
++  fence_helper->ProcessCleanupTasks();
++  if (fence_helper->HasUnfencedCleanupTasks()) {
++    fence_helper->GenerateCleanupFence();
++  }
++#endif
++}
++
++void SharedContextState::PollVulkanCleanup() {
++#if BUILDFLAG(ENABLE_VULKAN)
++  if (!vk_context_provider_ || context_lost() || GrContextIsVulkan() ||
++      IsGraphiteVulkan()) {
++    return;
++  }
++  auto* fence_helper =
++      vk_context_provider_->GetDeviceQueue()->GetFenceHelper();
++  if (!fence_helper->HasPendingCleanupTasks()) {
++    return;
++  }
++  if (gr_context()) {
++    if (IsUsingGL() && !gl::GLContext::GetCurrent() &&
++        !MakeCurrent(nullptr, true)) {
++      return;
++    }
++    gr_context()->checkAsyncWorkCompletion();
++    if (fence_helper->HasUnfencedCleanupTasks()) {
++      GrFlushInfo flush_info;
++      gpu::AddVulkanCleanupTaskForSkiaFlush(vk_context_provider(), &flush_info);
++      gr_context()->flush(flush_info);
++      gr_context()->submit(GrSyncCpu::kNo);
++    }
++    return;
++  }
++  fence_helper->ProcessCleanupTasks();
++  if (fence_helper->HasUnfencedCleanupTasks()) {
++    fence_helper->GenerateCleanupFence();
++  }
++#endif
++}
++
+ bool SharedContextState::FlushWriteAccess(
+     SkiaImageRepresentation::ScopedWriteAccess* access) {
+   static int flush_count = 0;
