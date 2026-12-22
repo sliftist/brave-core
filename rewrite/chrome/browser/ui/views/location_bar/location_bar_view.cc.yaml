@@ -89,6 +89,6 @@ substitutions:
           auto left_most_trailing_views = GetLeftMostTrailingViews();
           for (auto* item : std::views::reverse(left_most_trailing_views)) {
             add_trailing_decoration(
-                item, /*intra_item_padding=*/0,
+                item, kContentSettingIntraItemPadding,
                 /*edge_padding=*/trailing_decorations_edge_padding);
           }

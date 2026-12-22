@@ -38,6 +38,7 @@ source_set("location_bar") {
     "//brave/components/commander/common",
     "//brave/components/resources:strings",
     "//brave/components/vector_icons",
+    "//brave/ui/color:nala_color_id",
     "//chrome/browser/image_fetcher",
     "//chrome/browser/profiles",
     "//chrome/browser/search_engines",
@@ -56,6 +57,7 @@ source_set("location_bar") {
     "//components/image_fetcher/core",
     "//components/search_engines",
     "//components/version_info:channel",
+    "//components/vector_icons",
     "//ui/gfx",
     "//ui/views",
   ]

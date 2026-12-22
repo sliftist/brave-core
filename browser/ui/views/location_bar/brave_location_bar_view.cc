@@ -32,6 +32,7 @@
 #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
 #include "chrome/browser/ui/omnibox/omnibox_theme.h"
 #include "chrome/browser/ui/tabs/features.h"
+#include "chrome/browser/ui/views/chrome_typography.h"
 #include "chrome/browser/ui/views/chrome_layout_provider.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
 #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
@@ -48,6 +49,7 @@
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/image/image_skia.h"
 #include "ui/gfx/paint_vector_icon.h"
+#include "ui/views/style/typography_provider.h"
 #include "ui/views/controls/highlight_path_generator.h"
 
 #if BUILDFLAG(ENABLE_PLAYLIST_WEBUI)
@@ -130,6 +132,9 @@ void BraveLocationBarView::Init() {
   }
 
   gpu_access_button_ = AddChildView(std::make_unique<GpuAccessButton>(
+      views::TypographyProvider::Get().GetFont(
+          CONTEXT_OMNIBOX_PRIMARY, views::style::STYLE_BODY_3_EMPHASIS),
+      this,
       base::BindRepeating(&BraveLocationBarView::GetWebContents,
                           base::Unretained(this))));
 
