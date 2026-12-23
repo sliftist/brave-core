@@ -29,6 +29,8 @@ constexpr std::string_view kCosmeticPrefixes[] = {"/images", "/shopping",
 BackupResultsURLLoaderThrottle::BackupResultsURLLoaderThrottle() = default;
 BackupResultsURLLoaderThrottle::~BackupResultsURLLoaderThrottle() = default;
 
+void BackupResultsURLLoaderThrottle::DetachFromCurrentSequence() {}
+
 void BackupResultsURLLoaderThrottle::WillStartRequest(
     network::ResourceRequest* request,
     bool* defer) {

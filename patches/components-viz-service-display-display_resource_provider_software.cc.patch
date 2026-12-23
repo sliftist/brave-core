@@ -1,0 +1,38 @@
+diff --git a/components/viz/service/display/display_resource_provider_software.cc b/components/viz/service/display/display_resource_provider_software.cc
+index 03d83bf7c978cf16fd98ad46dd41b299b36a471b..66639536958171f07ecba63dfc14ca37b2e8494d 100644
+--- a/components/viz/service/display/display_resource_provider_software.cc
++++ b/components/viz/service/display/display_resource_provider_software.cc
+@@ -102,16 +102,6 @@ DisplayResourceProviderSoftware::DeleteAndReturnUnusedResourcesToChildImpl(
+     ChildResource& resource = it->second;
+     DCHECK(!resource.is_gpu_resource_type());
+ 
+-    auto sk_image_it = resource_sk_images_.find(local_id);
+-    if (sk_image_it != resource_sk_images_.end()) {
+-      resource_sk_images_.erase(sk_image_it);
+-    }
+-
+-    auto si_image_it = resource_shared_images_.find(local_id);
+-    if (si_image_it != resource_shared_images_.end()) {
+-      resource_shared_images_.erase(si_image_it);
+-    }
+-
+     ResourceId child_id = resource.transferable.id;
+     DCHECK(child_info.child_to_parent_map.count(child_id));
+ 
+@@ -122,6 +112,16 @@ DisplayResourceProviderSoftware::DeleteAndReturnUnusedResourcesToChildImpl(
+       continue;
+     }
+ 
++    auto sk_image_it = resource_sk_images_.find(local_id);
++    if (sk_image_it != resource_sk_images_.end()) {
++      resource_sk_images_.erase(sk_image_it);
++    }
++
++    auto si_image_it = resource_shared_images_.find(local_id);
++    if (si_image_it != resource_shared_images_.end()) {
++      resource_shared_images_.erase(si_image_it);
++    }
++
+     const bool is_lost = can_delete == CanDeleteNowResult::kYesButLoseResource;
+ 
+     to_return.emplace_back(child_id, resource.sync_token(),

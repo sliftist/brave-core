@@ -27,6 +27,7 @@ class BackupResultsURLLoaderThrottle final : public blink::URLLoaderThrottle {
       const BackupResultsURLLoaderThrottle&) = delete;
 
   // blink::URLLoaderThrottle
+  void DetachFromCurrentSequence() override;
   void WillStartRequest(network::ResourceRequest* request,
                         bool* defer) override;
 };
