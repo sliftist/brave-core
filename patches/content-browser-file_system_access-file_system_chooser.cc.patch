@@ -1,0 +1,68 @@
+diff --git a/content/browser/file_system_access/file_system_chooser.cc b/content/browser/file_system_access/file_system_chooser.cc
+index 564e401835199ba01be42c9f67fc7f767fd24246..e048d3b0987c7e368f524bd29b5ef4b9ab3ba799 100644
+--- a/content/browser/file_system_access/file_system_chooser.cc
++++ b/content/browser/file_system_access/file_system_chooser.cc
+@@ -4,10 +4,12 @@
+ 
+ #include "content/browser/file_system_access/file_system_chooser.h"
+ 
++#include <map>
+ #include <memory>
+ #include <utility>
+ #include <vector>
+ 
++#include "base/no_destructor.h"
+ #include "base/check.h"
+ #include "base/feature_list.h"
+ #include "base/files/file_path.h"
+@@ -363,6 +365,13 @@ FileSystemChooser::ScopedObjects::ScopedObjects(
+       pip_tucker(std::move(pip_tucker)) {}
+ 
+ namespace {
++using OpenChoosers = std::map<GlobalRenderFrameHostId, FileSystemChooser*>;
++
++OpenChoosers& GetOpenChoosers() {
++  static base::NoDestructor<OpenChoosers> choosers;
++  return *choosers;
++}
++
+ // Called when no file is selected due to being aborted.
+ void AbortedCallback(FileSystemChooser::ResultCallback callback) {
+   VLOG(1) << "AbortedCallback";
+@@ -409,6 +418,8 @@ void FileSystemChooser::CreateAndShow(
+   auto* listener =
+       new FileSystemChooser(options.type(), std::move(callback),
+                             std::move(scoped_objects), std::move(canceller));
++  listener->frame_id_ = render_frame_host->GetGlobalId();
++  GetOpenChoosers()[listener->frame_id_] = listener;
+   listener->dialog_ = ui::SelectFileDialog::Create(
+       listener,
+       GetContentClient()->browser()->CreateSelectFilePolicy(web_contents));
+@@ -436,6 +447,15 @@ void FileSystemChooser::CreateAndShow(
+                    : nullptr);
+ }
+ 
++// static
++void FileSystemChooser::CancelForFrame(GlobalRenderFrameHostId frame_id) {
++  OpenChoosers& choosers = GetOpenChoosers();
++  auto it = choosers.find(frame_id);
++  if (it != choosers.end()) {
++    it->second->FileSelectionCanceled();
++  }
++}
++
+ // static
+ bool FileSystemChooser::IsShellIntegratedExtension(
+     const base::FilePath::StringType& extension) {
+@@ -498,6 +518,11 @@ FileSystemChooser::~FileSystemChooser() {
+                                           /*cancelled=*/false);
+   }
+ #endif
++  OpenChoosers& choosers = GetOpenChoosers();
++  auto it = choosers.find(frame_id_);
++  if (it != choosers.end() && it->second == this) {
++    choosers.erase(it);
++  }
+   if (dialog_) {
+     dialog_->ListenerDestroyed();
+   }

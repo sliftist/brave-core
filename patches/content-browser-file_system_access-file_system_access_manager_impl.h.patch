@@ -1,0 +1,36 @@
+diff --git a/content/browser/file_system_access/file_system_access_manager_impl.h b/content/browser/file_system_access/file_system_access_manager_impl.h
+index 6590a0c139d058593fadfb36ecfa141a7c60e2a0..ab63e3986ab9e2567a983a48456e4ae8f8c785f0 100644
+--- a/content/browser/file_system_access/file_system_access_manager_impl.h
++++ b/content/browser/file_system_access/file_system_access_manager_impl.h
+@@ -691,7 +691,20 @@ class CONTENT_EXPORT FileSystemAccessManagerImpl
+       const base::FilePath& root_permission_path,
+       const std::string& display_name);
+ 
+-  void FilePickerDeactivated(GlobalRenderFrameHostId global_rfh_id);
++  struct ActiveFilePicker {
++    explicit ActiveFilePicker(ChooseEntriesCallback callback);
++    ~ActiveFilePicker();
++
++    void Finish(base::WeakPtr<FileSystemAccessManagerImpl> manager,
++                GlobalRenderFrameHostId global_rfh_id,
++                blink::mojom::FileSystemAccessErrorPtr result,
++                std::vector<blink::mojom::FileSystemAccessEntryPtr> entries);
++
++    ChooseEntriesCallback callback;
++    base::WeakPtrFactory<ActiveFilePicker> weak_factory{this};
++  };
++
++  void AbortActiveFilePicker(GlobalRenderFrameHostId global_rfh_id);
+ 
+   // Helper function to recurse `entries` to check sensitivity.
+   void ConfirmSensitiveEntryAccessForEntries(
+@@ -792,7 +805,8 @@ class CONTENT_EXPORT FileSystemAccessManagerImpl
+            storage::FileSystemURL::Comparator>
+       directory_ids_ GUARDED_BY_CONTEXT(sequence_checker_);
+ 
+-  std::set<GlobalRenderFrameHostId> rfhs_with_active_file_pickers_
++  std::map<GlobalRenderFrameHostId, std::unique_ptr<ActiveFilePicker>>
++      active_file_pickers_
+       GUARDED_BY_CONTEXT(sequence_checker_);
+ 
+   std::vector<PathInfo> auto_file_picker_results_for_test_

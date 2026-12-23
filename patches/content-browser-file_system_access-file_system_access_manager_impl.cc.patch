@@ -1,0 +1,145 @@
+diff --git a/content/browser/file_system_access/file_system_access_manager_impl.cc b/content/browser/file_system_access/file_system_access_manager_impl.cc
+index 19fcc113407a3c6eb377ce505408e0244572b73d..afd4adcc2ec33bc5b8516b2c3135ac91be6296b8 100644
+--- a/content/browser/file_system_access/file_system_access_manager_impl.cc
++++ b/content/browser/file_system_access/file_system_access_manager_impl.cc
+@@ -12,6 +12,8 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/time/time.h"
++#include "base/memory/ref_counted.h"
+ #include "base/barrier_callback.h"
+ #include "base/check_op.h"
+ #include "base/command_line.h"
+@@ -537,6 +539,26 @@ blink::mojom::AcceptsTypesInfoPtr GetAndMoveAcceptsTypesInfo(
+   }
+ }
+ 
++constexpr base::TimeDelta kDefaultDirectoryCheckTimeout =
++    base::Milliseconds(500);
++
++using PendingDirectoryCheck =
++    base::RefCountedData<base::OnceCallback<void(bool)>>;
++
++void FinishDirectoryCheck(scoped_refptr<PendingDirectoryCheck> pending,
++                          bool timed_out,
++                          bool exists) {
++  if (!pending->data) {
++    return;
++  }
++  if (timed_out) {
++    LOG(WARNING) << "The file picker's folder did not answer within "
++                 << kDefaultDirectoryCheckTimeout
++                 << ", opening the picker without waiting for it";
++  }
++  std::move(pending->data).Run(exists);
++}
++
+ void DidCheckIfDefaultDirectoryExists(
+     const storage::FileSystemURL& default_directory_url,
+     base::OnceCallback<void(bool)> callback,
+@@ -789,21 +811,13 @@ void FileSystemAccessManagerImpl::ChooseEntries(
+     }
+   }
+ 
+-  // Don't show the file picker if there is an already active file picker for
+-  // this render frame host.
+   GlobalRenderFrameHostId global_rfh_id = rfh->GetGlobalId();
+-  if (rfhs_with_active_file_pickers_.contains(global_rfh_id)) {
+-    std::move(callback).Run(
+-        file_system_access_error::FromStatus(
+-            FileSystemAccessStatus::kPermissionDenied,
+-            "File picker already active."),
+-        std::vector<blink::mojom::FileSystemAccessEntryPtr>());
+-    return;
+-  }
+-  rfhs_with_active_file_pickers_.insert(global_rfh_id);
+-  ChooseEntriesCallback wrapped_callback = std::move(callback).Then(
+-      base::BindOnce(&FileSystemAccessManagerImpl::FilePickerDeactivated,
+-                     weak_factory_.GetWeakPtr(), global_rfh_id));
++  AbortActiveFilePicker(global_rfh_id);
++  auto picker = std::make_unique<ActiveFilePicker>(std::move(callback));
++  ChooseEntriesCallback wrapped_callback = base::BindOnce(
++      &ActiveFilePicker::Finish, picker->weak_factory.GetWeakPtr(),
++      weak_factory_.GetWeakPtr(), global_rfh_id);
++  active_file_pickers_[global_rfh_id] = std::move(picker);
+ 
+   if (!options->start_in_options.is_null() &&
+       options->start_in_options->is_directory_token() &&
+@@ -823,10 +837,38 @@ void FileSystemAccessManagerImpl::ChooseEntries(
+                           /*resolved_directory_token=*/nullptr);
+ }
+ 
+-void FileSystemAccessManagerImpl::FilePickerDeactivated(
++FileSystemAccessManagerImpl::ActiveFilePicker::ActiveFilePicker(
++    ChooseEntriesCallback callback)
++    : callback(std::move(callback)) {}
++
++FileSystemAccessManagerImpl::ActiveFilePicker::~ActiveFilePicker() = default;
++
++void FileSystemAccessManagerImpl::ActiveFilePicker::Finish(
++    base::WeakPtr<FileSystemAccessManagerImpl> manager,
++    GlobalRenderFrameHostId global_rfh_id,
++    blink::mojom::FileSystemAccessErrorPtr result,
++    std::vector<blink::mojom::FileSystemAccessEntryPtr> entries) {
++  ChooseEntriesCallback finished = std::move(callback);
++  if (manager) {
++    manager->active_file_pickers_.erase(global_rfh_id);
++  }
++  std::move(finished).Run(std::move(result), std::move(entries));
++}
++
++void FileSystemAccessManagerImpl::AbortActiveFilePicker(
+     GlobalRenderFrameHostId global_rfh_id) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+-  rfhs_with_active_file_pickers_.erase(global_rfh_id);
++  auto it = active_file_pickers_.find(global_rfh_id);
++  if (it == active_file_pickers_.end()) {
++    return;
++  }
++  LOG(WARNING) << "Replacing a file picker that was still open or opening";
++  ChooseEntriesCallback aborted = std::move(it->second->callback);
++  active_file_pickers_.erase(it);
++  FileSystemChooser::CancelForFrame(global_rfh_id);
++  std::move(aborted).Run(file_system_access_error::FromStatus(
++                             FileSystemAccessStatus::kOperationAborted),
++                         {});
+ }
+ 
+ void FileSystemAccessManagerImpl::ResolveDefaultDirectory(
+@@ -881,11 +923,19 @@ void FileSystemAccessManagerImpl::ResolveDefaultDirectory(
+       base::BindOnce(&FileSystemAccessManagerImpl::SetDefaultPathAndShowPicker,
+                      weak_factory_.GetWeakPtr(), context, std::move(options),
+                      default_directory, std::move(callback));
+-  DoFileSystemOperation(FROM_HERE,
+-                        &storage::FileSystemOperationRunner::DirectoryExists,
+-                        base::BindOnce(&DidCheckIfDefaultDirectoryExists,
+-                                       fs_url, std::move(wrapped_callback)),
+-                        fs_url);
++  auto pending =
++      base::MakeRefCounted<PendingDirectoryCheck>(std::move(wrapped_callback));
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++      FROM_HERE,
++      base::BindOnce(&FinishDirectoryCheck, pending, /*timed_out=*/true,
++                     /*exists=*/true),
++      kDefaultDirectoryCheckTimeout);
++  DoFileSystemOperation(
++      FROM_HERE, &storage::FileSystemOperationRunner::DirectoryExists,
++      base::BindOnce(&DidCheckIfDefaultDirectoryExists, fs_url,
++                     base::BindOnce(&FinishDirectoryCheck, pending,
++                                    /*timed_out=*/false)),
++      fs_url);
+ }
+ 
+ void FileSystemAccessManagerImpl::Shutdown() {
+@@ -902,6 +952,10 @@ void FileSystemAccessManagerImpl::SetDefaultPathAndShowPicker(
+     bool default_directory_exists) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++  if (callback.IsCancelled()) {
++    return;
++  }
++
+   if (!default_directory_exists && permission_context_) {
+     default_directory = permission_context_->GetWellKnownDirectoryPath(
+         blink::mojom::WellKnownDirectory::kDirDocuments,

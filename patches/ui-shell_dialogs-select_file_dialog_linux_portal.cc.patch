@@ -1,0 +1,77 @@
+diff --git a/ui/shell_dialogs/select_file_dialog_linux_portal.cc b/ui/shell_dialogs/select_file_dialog_linux_portal.cc
+index 54ad2a705c846cb23e67cc834def96bec14dda4b..a1a2600d43b9f0f646dea635665240fc9ebff892 100644
+--- a/ui/shell_dialogs/select_file_dialog_linux_portal.cc
++++ b/ui/shell_dialogs/select_file_dialog_linux_portal.cc
+@@ -6,6 +6,8 @@
+ 
+ #include <string_view>
+ 
++#include "base/task/thread_pool.h"
++#include "base/memory/ref_counted.h"
+ #include "base/check.h"
+ #include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+@@ -61,6 +63,18 @@ constexpr uint32_t kFileChooserFilterKindGlob = 0;
+ 
+ constexpr char kFileUriPrefix[] = "file://";
+ 
++constexpr base::TimeDelta kDirectoryCheckTimeout = base::Milliseconds(500);
++
++using PendingDirectoryCheck =
++    base::RefCountedData<base::OnceCallback<void(bool)>>;
++
++void FinishDirectoryCheck(scoped_refptr<PendingDirectoryCheck> pending,
++                          bool exists) {
++  if (pending->data) {
++    std::move(pending->data).Run(exists);
++  }
++}
++
+ std::vector<uint8_t> PathToByteArray(const base::FilePath& path) {
+   std::vector<uint8_t> bytes(path.value().begin(), path.value().end());
+   // Null-terminate the array.
+@@ -290,14 +304,36 @@ void SelectFileDialogLinuxPortal::SelectFileImplWithParentHandle(
+     PortalFilterSet filter_set,
+     base::FilePath::StringType default_extension,
+     std::string parent_handle) {
+-  bool default_path_exists = CallDirectoryExistsOnUIThread(default_path);
+-  invoker_task_runner_->PostTask(
+-      FROM_HERE,
+-      base::BindOnce(&SelectFileDialogLinuxPortal::SelectFileImplOnMainThread,
+-                     weak_factory_.GetWeakPtr(), std::move(title),
+-                     std::move(default_path), default_path_exists,
+-                     std::move(filter_set), std::move(default_extension),
+-                     std::move(parent_handle)));
++  auto show = base::BindRepeating(
++      &FinishDirectoryCheck,
++      base::MakeRefCounted<PendingDirectoryCheck>(base::BindOnce(
++          [](base::WeakPtr<SelectFileDialogLinuxPortal> dialog,
++             std::u16string title, base::FilePath default_path,
++             PortalFilterSet filter_set,
++             base::FilePath::StringType default_extension,
++             std::string parent_handle, bool exists) {
++            if (dialog) {
++              dialog->SelectFileImplOnMainThread(
++                  std::move(title), std::move(default_path), exists,
++                  std::move(filter_set), std::move(default_extension),
++                  std::move(parent_handle));
++            }
++          },
++          weak_factory_.GetWeakPtr(), std::move(title), default_path,
++          std::move(filter_set), std::move(default_extension),
++          std::move(parent_handle))));
++  if (default_path.empty() || default_path.EndsWithSeparator()) {
++    invoker_task_runner_->PostTask(
++        FROM_HERE, base::BindOnce(show, !default_path.empty()));
++    return;
++  }
++  invoker_task_runner_->PostDelayedTask(
++      FROM_HERE, base::BindOnce(show, type() != SELECT_SAVEAS_FILE),
++      kDirectoryCheckTimeout);
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
++      base::BindOnce(&base::DirectoryExists, default_path),
++      base::BindOnce(show));
+ }
+ 
+ void SelectFileDialogLinuxPortal::SelectFileImplOnMainThread(

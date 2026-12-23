@@ -1,0 +1,29 @@
+diff --git a/content/browser/file_system_access/file_system_chooser.h b/content/browser/file_system_access/file_system_chooser.h
+index 9d04d54d44e288bbc73180d275c1f8f090070b6e..6fc85bc99530bc35546725559199deebc6e8479e 100644
+--- a/content/browser/file_system_access/file_system_chooser.h
++++ b/content/browser/file_system_access/file_system_chooser.h
+@@ -8,6 +8,7 @@
+ #include <string>
+ #include <vector>
+ 
++#include "content/public/browser/global_routing_id.h"
+ #include "base/files/file_path.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/sequence_checker.h"
+@@ -97,6 +98,8 @@ class CONTENT_EXPORT FileSystemChooser : public ui::SelectFileDialog::Listener {
+                             ResultCallback callback,
+                             ScopedObjects scoped_objects);
+ 
++  static void CancelForFrame(GlobalRenderFrameHostId frame_id);
++
+   // Returns whether the specified extension receives special handling by the
+   // Windows shell. These extensions should be sanitized before being shown in
+   // the "save as" file picker.
+@@ -127,6 +130,7 @@ class CONTENT_EXPORT FileSystemChooser : public ui::SelectFileDialog::Listener {
+ 
+   scoped_refptr<ui::SelectFileDialog> dialog_;
+   std::unique_ptr<WebContentsBasedCanceller> canceller_;
++  GlobalRenderFrameHostId frame_id_;
+ };
+ 
+ }  // namespace content
