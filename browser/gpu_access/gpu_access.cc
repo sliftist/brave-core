@@ -12,6 +12,7 @@
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/values.h"
+#include "brave/browser/gpu_access/window_gpu_tracker.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/pref_service.h"
@@ -103,8 +104,18 @@ bool OnGpuAccessRequest(int render_process_id,
   for (content::RenderFrameHost* main_frame : main_frames) {
     const url::SchemeHostPort tuple = main_frame->GetLastCommittedOrigin()
                                           .GetTupleOrPrecursorTupleIfOpaque();
+    // Pages outside of tabs, such as extension popups, get their tracker here.
+    WindowGpuTracker* tracker = nullptr;
+    if (auto* contents =
+            content::WebContents::FromRenderFrameHost(main_frame)) {
+      WindowGpuTracker::CreateForWebContents(contents);
+      tracker = WindowGpuTracker::FromWebContents(contents);
+    }
     if (!NeedsPermission(tuple)) {
       any_allowed = true;
+      if (tracker && request != content::GpuAccessRequest::kQueryVideo) {
+        tracker->SetPageUsesGpu();
+      }
       continue;
     }
     const std::string site = GetSite(tuple);
@@ -158,6 +169,18 @@ void Install() {
 
 base::CallbackListSubscription AddChangedCallback(ChangedCallback callback) {
   return GetChangedCallbacks().Add(std::move(callback));
+}
+
+bool IsPageAllowed(content::WebContents* web_contents) {
+  content::RenderFrameHost* main_frame = web_contents->GetPrimaryMainFrame();
+  if (PageGpuAccess* access =
+          PageGpuAccess::GetForCurrentDocument(main_frame)) {
+    return access->allowed();
+  }
+  const url::SchemeHostPort tuple = main_frame->GetLastCommittedOrigin()
+                                        .GetTupleOrPrecursorTupleIfOpaque();
+  return NeedsPermission(tuple) &&
+         IsSiteAllowed(web_contents->GetBrowserContext(), GetSite(tuple));
 }
 
 void ToggleSiteAndReload(content::WebContents* web_contents) {

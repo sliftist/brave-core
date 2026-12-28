@@ -1,0 +1,159 @@
+diff --git a/gpu/command_buffer/service/shared_image/shared_memory_image_backing.cc b/gpu/command_buffer/service/shared_image/shared_memory_image_backing.cc
+index d98fbf736a363225a7f0a7d06d3727e0623efca7..5cf7ce21d16503e4afe87715704ca55bdc8514c9 100644
+--- a/gpu/command_buffer/service/shared_image/shared_memory_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/shared_memory_image_backing.cc
+@@ -4,6 +4,9 @@
+ 
+ #include "gpu/command_buffer/service/shared_image/shared_memory_image_backing.h"
+ 
++#include <optional>
++#include <utility>
++
+ #include "base/logging.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/notimplemented.h"
+@@ -20,14 +23,21 @@
+ #include "gpu/command_buffer/service/shared_image/shared_image_manager.h"
+ #include "gpu/command_buffer/service/shared_image/shared_image_representation.h"
+ #include "gpu/command_buffer/service/shared_memory_region_wrapper.h"
++#include "gpu/command_buffer/service/skia_utils.h"
+ #include "third_party/skia/include/core/SkAlphaType.h"
+ #include "third_party/skia/include/core/SkColorSpace.h"
+ #include "third_party/skia/include/core/SkColorType.h"
+ #include "third_party/skia/include/core/SkImageInfo.h"
+ #include "third_party/skia/include/core/SkPixmap.h"
++#include "third_party/skia/include/core/SkSurface.h"
++#include "third_party/skia/include/gpu/GpuTypes.h"
++#include "third_party/skia/include/gpu/ganesh/GrBackendSurface.h"
++#include "third_party/skia/include/gpu/ganesh/GrDirectContext.h"
++#include "third_party/skia/include/private/chromium/GrPromiseImageTexture.h"
+ #include "ui/gfx/color_space.h"
+ #include "ui/gfx/geometry/size.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
++#include "ui/gl/scoped_make_current.h"
+ 
+ namespace gpu {
+ namespace {
+@@ -78,6 +88,107 @@ class OverlayImageRepresentationImpl : public OverlayImageRepresentation {
+ #endif
+ };
+ 
++// Uploads the shared memory to a texture on the first read. The texture is not
++// updated afterwards: the display makes a new representation each time a client
++// submits the image again.
++class UploadedSkiaGaneshImageRepresentation
++    : public SkiaGaneshImageRepresentation {
++ public:
++  UploadedSkiaGaneshImageRepresentation(
++      SharedImageManager* manager,
++      SharedImageBacking* backing,
++      MemoryTypeTracker* tracker,
++      scoped_refptr<SharedContextState> context_state)
++      : SkiaGaneshImageRepresentation(context_state->gr_context(),
++                                      manager,
++                                      backing,
++                                      tracker),
++        context_state_(std::move(context_state)) {}
++
++  ~UploadedSkiaGaneshImageRepresentation() override {
++    if (!promise_texture_) {
++      return;
++    }
++    promise_texture_.reset();
++    std::optional<ui::ScopedMakeCurrent> scoped_make_current;
++    if (MakeCurrent(scoped_make_current)) {
++      DeleteGrBackendTexture(context_state_.get(), &backend_texture_);
++      context_state_->set_need_context_state_reset(true);
++    }
++  }
++
++  std::vector<sk_sp<SkSurface>> BeginWriteAccess(
++      int final_msaa_count,
++      const SkSurfaceProps& surface_props,
++      const gfx::Rect& update_rect,
++      std::vector<GrBackendSemaphore>* begin_semaphores,
++      std::vector<GrBackendSemaphore>* end_semaphores,
++      std::unique_ptr<skgpu::MutableTextureState>* end_state) override {
++    return {};
++  }
++
++  std::vector<sk_sp<GrPromiseImageTexture>> BeginWriteAccess(
++      std::vector<GrBackendSemaphore>* begin_semaphores,
++      std::vector<GrBackendSemaphore>* end_semaphores,
++      std::unique_ptr<skgpu::MutableTextureState>* end_state) override {
++    return {};
++  }
++
++  void EndWriteAccess() override {}
++
++  std::vector<sk_sp<GrPromiseImageTexture>> BeginReadAccess(
++      std::vector<GrBackendSemaphore>* begin_semaphores,
++      std::vector<GrBackendSemaphore>* end_semaphores,
++      std::unique_ptr<skgpu::MutableTextureState>* end_state) override {
++    if (!promise_texture_ && !Upload()) {
++      return {};
++    }
++    return {promise_texture_};
++  }
++
++  void EndReadAccess() override {}
++
++  bool SupportsMultipleConcurrentReadAccess() override { return true; }
++
++ private:
++  bool MakeCurrent(std::optional<ui::ScopedMakeCurrent>& scoped_make_current) {
++    if (context_state_->context_lost()) {
++      return false;
++    }
++    if (!context_state_->GrContextIsGL() ||
++        context_state_->IsCurrent(nullptr)) {
++      return true;
++    }
++    scoped_make_current.emplace(context_state_->context(),
++                                context_state_->surface());
++    return scoped_make_current->IsContextCurrent();
++  }
++
++  bool Upload() {
++    std::optional<ui::ScopedMakeCurrent> scoped_make_current;
++    if (!MakeCurrent(scoped_make_current)) {
++      return false;
++    }
++    const SkPixmap& pixmap =
++        static_cast<SharedMemoryImageBacking*>(backing())->pixmaps()[0];
++    context_state_->set_need_context_state_reset(true);
++    backend_texture_ = context_state_->gr_context()->createBackendTexture(
++        pixmap, GrRenderable::kYes, GrProtected::kNo, nullptr, nullptr,
++        "UploadedSharedMemoryImage");
++    if (!backend_texture_.isValid()) {
++      LOG(ERROR) << "Could not upload a shared memory image of "
++                 << size().ToString() << " to the GPU";
++      return false;
++    }
++    promise_texture_ = GrPromiseImageTexture::Make(backend_texture_);
++    return true;
++  }
++
++  scoped_refptr<SharedContextState> context_state_;
++  GrBackendTexture backend_texture_;
++  sk_sp<GrPromiseImageTexture> promise_texture_;
++};
++
+ std::vector<SkPixmap> GetSkPixmaps(viz::SharedImageFormat format,
+                                    const gfx::Size& size,
+                                    const gfx::ColorSpace& color_space,
+@@ -162,8 +273,12 @@ SharedMemoryImageBacking::ProduceSkiaGanesh(
+     SharedImageManager* manager,
+     MemoryTypeTracker* tracker,
+     scoped_refptr<SharedContextState> context_state) {
+-  NOTIMPLEMENTED_LOG_ONCE();
+-  return nullptr;
++  if (!context_state || !format().is_single_plane() ||
++      !shared_memory_wrapper_.IsValid()) {
++    return nullptr;
++  }
++  return std::make_unique<UploadedSkiaGaneshImageRepresentation>(
++      manager, this, tracker, std::move(context_state));
+ }
+ 
+ std::unique_ptr<OverlayImageRepresentation>

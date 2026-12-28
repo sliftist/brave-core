@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
-index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..83d8036ad8c034d3e0601aa4e839bf80006abc39 100644
+index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..edc2b358c53a3d20739fdd53a582ea8daa244bf8 100644
 --- a/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
 +++ b/third_party/blink/renderer/platform/graphics/gpu/shared_gpu_context.h
 @@ -11,6 +11,7 @@
@@ -19,10 +19,15 @@ index 0997fee1ef3e99e0564618ceb1f6e97e89a56204..83d8036ad8c034d3e0601aa4e839bf80
  class WebGraphicsContext3DProvider;
  
  // SharedGpuContext provides access to a thread-specific GPU context
-@@ -36,6 +39,9 @@ class PLATFORM_EXPORT SharedGpuContext {
+@@ -36,6 +39,14 @@ class PLATFORM_EXPORT SharedGpuContext {
    // needed and software-based resources should be given to the compositor
    // instead.
    static bool IsGpuCompositingEnabled();
++  // Whether a canvas that draws on the GPU can give its picture to the display
++  // without copying it to the CPU. Also true for pages that are themselves
++  // composited on the CPU: only pages that may use the GPU have such canvases,
++  // and their window is composited on the GPU.
++  static bool CanDisplayGpuCanvas();
 +  static bool IsHardwareVideoAllowed(const KURL& url);
 +  static void NotifyHardwareVideoWanted(const KURL& url,
 +                                        mojom::blink::GpuFeature feature);

@@ -1,0 +1,18 @@
+diff --git a/cc/layers/texture_layer_impl.cc b/cc/layers/texture_layer_impl.cc
+index cdc9e0d81d8002e8fccd55bcb6b02d7cc39d2517..c3f873a4e2c52cdcfca4df44403f05c5e9c46d27 100644
+--- a/cc/layers/texture_layer_impl.cc
++++ b/cc/layers/texture_layer_impl.cc
+@@ -81,11 +81,8 @@ bool TextureLayerImpl::WillDraw(
+     DLOG(ERROR) << "Gpu compositor has software resource in TextureLayer";
+     return false;
+   }
+-  if (draw_mode == DRAW_MODE_SOFTWARE &&
+-      !transferable_resource_.GetIsSoftware()) {
+-    DLOG(ERROR) << "Software compositor has gpu resource in TextureLayer";
+-    return false;
+-  }
++  // A page that draws on the CPU can still have a GPU resource here: it is only
++  // submitted, and shown by a window that is composited on the GPU.
+ 
+   if (!LayerImpl::WillDraw(draw_mode, resource_provider))
+     return false;

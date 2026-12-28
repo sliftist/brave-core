@@ -1,0 +1,12 @@
+diff --git a/components/viz/service/display/display_resource_provider.h b/components/viz/service/display/display_resource_provider.h
+index f372781aad2365134a0d73a569d968fe34b6ce5e..7793e1f877d19d0311b1f71ab0440be4706306be 100644
+--- a/components/viz/service/display/display_resource_provider.h
++++ b/components/viz/service/display/display_resource_provider.h
+@@ -357,6 +357,7 @@ class VIZ_SERVICE_EXPORT DisplayResourceProvider
+ 
+   SEQUENCE_CHECKER(sequence_checker_);
+   const Mode mode_;
++  bool logged_dropped_gpu_resource_ = false;
+ 
+   ResourceMap resources_;
+   ChildMap children_;

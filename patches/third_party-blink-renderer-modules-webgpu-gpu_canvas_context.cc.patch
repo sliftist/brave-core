@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc b/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc
-index 72e633a3010d9d304b9000ca2eb924d69fbb05c4..26890989e2ac7db3d3f3d60731ef5f3124c234f1 100644
+index 72e633a3010d9d304b9000ca2eb924d69fbb05c4..40d51616bc6e7d4820055d709a66fe13cc67ac22 100644
 --- a/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc
 +++ b/third_party/blink/renderer/modules/webgpu/gpu_canvas_context.cc
 @@ -242,21 +242,15 @@ GPUCanvasContext::GetOrCreateCanvasNon2DResourceProvider() {
@@ -33,14 +33,3 @@ index 72e633a3010d9d304b9000ca2eb924d69fbb05c4..26890989e2ac7db3d3f3d60731ef5f31
        Host()->UpdateMemoryUsage();
        provider = resource_provider_.get();
      }
-@@ -354,8 +348,8 @@ scoped_refptr<ExportedCanvasResource> GPUCanvasContext::GetResourceForPushFrame(
- 
-   gpu::SyncToken sync_token;
-   viz::ReleaseCallback release_callback;
--  auto client_si =
--      swap_buffers_->ExportCurrentSharedImage(sync_token, &release_callback);
-+  auto client_si = swap_buffers_->ExportCurrentSharedImageForCompositor(
-+      sync_token, &release_callback);
-   if (!client_si) {
-     return nullptr;
-   }

@@ -14,6 +14,7 @@
 #include "brave/browser/brave_shields/brave_shields_web_contents_observer.h"
 #include "brave/browser/ephemeral_storage/ephemeral_storage_service_factory.h"
 #include "brave/browser/ephemeral_storage/ephemeral_storage_tab_helper.h"
+#include "brave/browser/gpu_access/window_gpu_tracker.h"
 #include "brave/components/brave_ads/buildflags/buildflags.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
@@ -31,6 +32,7 @@ void AttachTabHelpers(content::WebContents* web_contents) {
   // If your TabHelper is related to privacy consider whether it belongs in this
   // method, so it can also be attached to background WebContents.
   AttachPrivacySensitiveTabHelpers(web_contents);
+  gpu_access::WindowGpuTracker::CreateForWebContents(web_contents);
 }
 
 void AttachPrivacySensitiveTabHelpers(content::WebContents* web_contents) {

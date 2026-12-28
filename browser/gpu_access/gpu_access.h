@@ -55,6 +55,8 @@ void RegisterProfilePrefs(PrefRegistrySimple* registry);
 void Install();
 base::CallbackListSubscription AddChangedCallback(ChangedCallback callback);
 void ToggleSiteAndReload(content::WebContents* web_contents);
+// Whether the page that is shown is on a site that was given the GPU.
+bool IsPageAllowed(content::WebContents* web_contents);
 
 }  // namespace gpu_access
 

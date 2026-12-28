@@ -1,0 +1,45 @@
+diff --git a/components/viz/service/display/display_resource_provider_skia.cc b/components/viz/service/display/display_resource_provider_skia.cc
+index 23895a679333709b31ddc73901d7a47cbdedabed..01a29eefb507c852cad25f068c6f0677bf34338f 100644
+--- a/components/viz/service/display/display_resource_provider_skia.cc
++++ b/components/viz/service/display/display_resource_provider_skia.cc
+@@ -81,7 +81,6 @@ DisplayResourceProviderSkia::DeleteAndReturnUnusedResourcesToChildImpl(
+ 
+     ResourceId child_id = resource.transferable.id;
+     DCHECK(child_info.child_to_parent_map.count(child_id));
+-    DCHECK(resource.is_gpu_resource_type());
+ 
+     auto can_delete = CanDeleteNow(child_info, resource, style);
+     if (can_delete == CanDeleteNowResult::kNo) {
+@@ -152,7 +151,6 @@ DisplayResourceProviderSkia::LockSetForExternalUse::LockResource(
+   CHECK(it != resource_provider_->resources_.end());
+ 
+   ChildResource& resource = it->second;
+-  DCHECK(resource.is_gpu_resource_type());
+ 
+   if (!resource.locked_for_external_use) {
+     DCHECK(!std::ranges::contains(resources_, std::make_pair(id, &resource)));
+@@ -167,7 +165,13 @@ DisplayResourceProviderSkia::LockSetForExternalUse::LockResource(
+     }
+     resource.locked_for_external_use = true;
+ 
+-    switch (resource.transferable.synchronization_type) {
++    // Clients that draw on the CPU don't wait for sync tokens before they write
++    // to a returned resource, so it is only returned once its upload is done.
++    const auto synchronization_type =
++        resource.is_gpu_resource_type()
++            ? resource.transferable.synchronization_type
++            : TransferableResource::SynchronizationType::kGpuCommandsCompleted;
++    switch (synchronization_type) {
+       case TransferableResource::SynchronizationType::kGpuCommandsCompleted:
+         resource.resource_fence =
+             resource_provider_->current_gpu_commands_completed_fence_;
+@@ -197,9 +201,6 @@ void DisplayResourceProviderSkia::LockSetForExternalUse::UnlockResources(
+     auto* resource = pair.second;
+     DCHECK(resource->locked_for_external_use);
+ 
+-    // TODO(penghuang): support software resource.
+-    DCHECK(resource->is_gpu_resource_type());
+-
+     // Update the resource sync token to |sync_token|. When the next frame is
+     // being composited, the DeclareUsedResourcesFromChild() will be called with
+     // resources belong to every child for the next frame. If the resource is

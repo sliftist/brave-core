@@ -1,0 +1,25 @@
+diff --git a/ui/compositor/compositor.h b/ui/compositor/compositor.h
+index da5894c353f3fe55f36c65ecb8e73eb2f0490acd..990f390b8132740ab0931d565446f614e308bfab 100644
+--- a/ui/compositor/compositor.h
++++ b/ui/compositor/compositor.h
+@@ -306,6 +306,11 @@ class COMPOSITOR_EXPORT Compositor
+       const std::optional<base::TimeDelta>& max_vsync_interval,
+       display::VariableRefreshRateState vrr_state);
+ 
++  // Composites this window on the GPU even while GPU compositing is disabled, so
++  // that it can show GPU resources without copying them to the CPU.
++  void SetUseGpuDisplay(bool use_gpu_display);
++  bool use_gpu_display() const { return use_gpu_display_; }
++
+   // Sets the widget for the compositor to render into.
+   void SetAcceleratedWidget(gfx::AcceleratedWidget widget);
+   // Releases the widget previously set through SetAcceleratedWidget().
+@@ -729,6 +734,8 @@ class COMPOSITOR_EXPORT Compositor
+   std::optional<cc::PropertyTrees> property_trees_;
+   int viewport_clip_id_ = cc::kInvalidPropertyNodeId;
+ 
++  bool use_gpu_display_ = false;
++
+   base::WeakPtrFactory<Compositor> context_creation_weak_ptr_factory_{this};
+   base::WeakPtrFactory<Compositor> weak_ptr_factory_{this};
+ };

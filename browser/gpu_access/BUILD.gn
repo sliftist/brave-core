@@ -7,6 +7,8 @@ source_set("gpu_access") {
   sources = [
     "gpu_access.cc",
     "gpu_access.h",
+    "window_gpu_tracker.cc",
+    "window_gpu_tracker.h",
   ]
 
   public_deps = [
@@ -18,6 +20,8 @@ source_set("gpu_access") {
     "//chrome/browser/profiles:profile",
     "//components/prefs",
     "//net",
+    "//ui/aura",
+    "//ui/compositor",
     "//url",
   ]
 }

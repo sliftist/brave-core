@@ -1,0 +1,32 @@
+diff --git a/components/viz/service/display/display_resource_provider.cc b/components/viz/service/display/display_resource_provider.cc
+index a6ecedb691150d5e03277ae935b411f878bbdab6..6e5739d27919917f328c115a009939c6ef607af1 100644
+--- a/components/viz/service/display/display_resource_provider.cc
++++ b/components/viz/service/display/display_resource_provider.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ #include <string>
+ 
++#include "base/logging.h"
+ #include "base/atomic_sequence_num.h"
+ #include "base/notreached.h"
+ #include "base/numerics/safe_math.h"
+@@ -252,10 +253,18 @@ void DisplayResourceProvider::ReceiveFromChild(
+       continue;
+     }
+ 
+-    if (transferable_resource.GetIsSoftware() != IsSoftware() ||
++    // A GPU display uploads software resources, so that it can show clients that
++    // draw on the CPU next to ones that draw on the GPU. A software display can't
++    // show GPU resources.
++    if ((IsSoftware() && !transferable_resource.GetIsSoftware()) ||
+         transferable_resource.is_empty()) {
+       TRACE_EVENT0(
+           "viz", "DisplayResourceProvider::ReceiveFromChild dropping invalid");
++      if (!transferable_resource.is_empty() && !logged_dropped_gpu_resource_) {
++        logged_dropped_gpu_resource_ = true;
++        LOG(ERROR) << "A window composited on the CPU can't show a GPU picture "
++                   << "of " << transferable_resource.GetSize().ToString();
++      }
+       std::vector<ReturnedResourceViz> returned;
+       returned.push_back(transferable_resource.ToReturnedResourceViz());
+       child_info.return_callback.Run(std::move(returned));

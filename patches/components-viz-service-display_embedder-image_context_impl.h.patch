@@ -1,0 +1,13 @@
+diff --git a/components/viz/service/display_embedder/image_context_impl.h b/components/viz/service/display_embedder/image_context_impl.h
+index f27f0bdee58062f0c2b6175435b57a80bbad3dd8..a50571b880d8f2f1a4cff9e63a77fa6b39a1b7e6 100644
+--- a/components/viz/service/display_embedder/image_context_impl.h
++++ b/components/viz/service/display_embedder/image_context_impl.h
+@@ -112,6 +112,8 @@ class ImageContextImpl final : public ExternalUseClient::ImageContext {
+   bool ValidateYCbCrInfo(gpu::SharedContextState* context_state);
+ 
+   const bool maybe_concurrent_reads_ = false;
++  // The resource is in shared memory and has to be uploaded.
++  const bool is_software_ = false;
+   // Indicates that this will be used to refer to allocations that originate
+   // from the renderer.
+   const bool is_for_render_pass_ = false;

@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-index 31dc363472aa14c61ba3a116c1b96b414fdf1fc1..e1727c3615fc4dbb32d73c895c1ac8c39e984592 100644
+index 31dc363472aa14c61ba3a116c1b96b414fdf1fc1..8d9d9bd39e2258afabf04743bcfb3d6689ed533b 100644
 --- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 +++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 @@ -685,7 +685,8 @@ bool HTMLCanvasElement::IsWebGLBlocked() const {
@@ -12,7 +12,18 @@ index 31dc363472aa14c61ba3a116c1b96b414fdf1fc1..e1727c3615fc4dbb32d73c895c1ac8c3
    return blocked;
  }
  
-@@ -1487,6 +1488,7 @@ String HTMLCanvasElement::ToDataURLInternal(
+@@ -1449,6 +1450,10 @@ scoped_refptr<StaticBitmapImage> HTMLCanvasElement::Snapshot(
+   if (HasOffscreenCanvasFrame()) {  // Offscreen Canvas
+     DCHECK(OffscreenCanvasFrame()->OriginClean());
+     image_bitmap = OffscreenCanvasFrame()->Bitmap();
++    if (image_bitmap && image_bitmap->IsTextureBacked() &&
++        !SharedGpuContext::IsGpuCompositingEnabled()) {
++      image_bitmap = image_bitmap->MakeUnaccelerated();
++    }
+   } else if (IsWebGL()) {
+     if (context_->CreationAttributes().premultiplied_alpha) {
+       image_bitmap = context_->PaintRenderingResultsToSnapshot(source_buffer);
+@@ -1487,6 +1492,7 @@ String HTMLCanvasElement::ToDataURLInternal(
      if (!data_buffer)
        return String("data:,");
  
@@ -20,3 +31,14 @@ index 31dc363472aa14c61ba3a116c1b96b414fdf1fc1..e1727c3615fc4dbb32d73c895c1ac8c3
      String data_url = data_buffer->ToDataURL(encoding_mime_type, quality);
      base::TimeDelta elapsed_time = base::TimeTicks::Now() - start_time;
      float sqrt_pixels =
+@@ -2035,6 +2041,10 @@ HTMLCanvasElement::GetSourceImageForCanvasInternal(SourceImageStatus* status) {
+     // TransferControlToOffscreen is asynchronous, this will need to finish the
+     // first Frame in order to have a first OffscreenCanvasFrame.
+     image = OffscreenCanvasFrame()->Bitmap();
++    if (image && image->IsTextureBacked() &&
++        !SharedGpuContext::IsGpuCompositingEnabled()) {
++      image = image->MakeUnaccelerated();
++    }
+   } else {
+     if (IsWebGL() || IsWebGPU()) {
+       // TODO(https://crbug.com/672299): Canvas should produce sRGB images.
