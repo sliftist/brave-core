@@ -1,0 +1,26 @@
+diff --git a/ui/shell_dialogs/select_file_dialog_linux_portal.h b/ui/shell_dialogs/select_file_dialog_linux_portal.h
+index a3522432ba933b7d339df3beb6e93bc8294eb21f..33d2d3e7c1540b2788bdc1ab32e18e616ac61921 100644
+--- a/ui/shell_dialogs/select_file_dialog_linux_portal.h
++++ b/ui/shell_dialogs/select_file_dialog_linux_portal.h
+@@ -29,7 +29,8 @@ using OnSelectFileExecutedCallback =
+ using OnSelectFileCanceledCallback = base::OnceCallback<void()>;
+ 
+ // Implementation of SelectFileDialog that has the XDG file chooser portal show
+-// a platform-dependent file selection dialog. This acts as a modal dialog.
++// a platform-dependent file selection dialog. The window that asked for it stays
++// usable while it is open.
+ class SHELL_DIALOGS_EXPORT SelectFileDialogLinuxPortal
+     : public SelectFileDialogLinux {
+  public:
+@@ -167,11 +168,6 @@ class SHELL_DIALOGS_EXPORT SelectFileDialogLinuxPortal
+   // is destroyed, whichever comes first.
+   std::unique_ptr<dbus_xdg::Request> file_chooser_request_;
+ 
+-  // Event handling on the parent window is disabled while the dialog is active
+-  // to make the dialog modal.  This closure should be run when the dialog is
+-  // closed to reenable event handling.
+-  base::OnceClosure reenable_window_event_handling_;
+-
+   base::WeakPtrFactory<SelectFileDialogLinuxPortal> weak_factory_{this};
+ };
+ 

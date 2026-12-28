@@ -1,5 +1,5 @@
 diff --git a/ui/shell_dialogs/select_file_dialog_linux_portal.cc b/ui/shell_dialogs/select_file_dialog_linux_portal.cc
-index 54ad2a705c846cb23e67cc834def96bec14dda4b..a1a2600d43b9f0f646dea635665240fc9ebff892 100644
+index 54ad2a705c846cb23e67cc834def96bec14dda4b..9ae063dc20e5ab1f5bb07f1fd20c76c4208ea735 100644
 --- a/ui/shell_dialogs/select_file_dialog_linux_portal.cc
 +++ b/ui/shell_dialogs/select_file_dialog_linux_portal.cc
 @@ -6,6 +6,8 @@
@@ -30,7 +30,21 @@ index 54ad2a705c846cb23e67cc834def96bec14dda4b..a1a2600d43b9f0f646dea635665240fc
  std::vector<uint8_t> PathToByteArray(const base::FilePath& path) {
    std::vector<uint8_t> bytes(path.value().begin(), path.value().end());
    // Null-terminate the array.
-@@ -290,14 +304,36 @@ void SelectFileDialogLinuxPortal::SelectFileImplWithParentHandle(
+@@ -93,12 +107,7 @@ SelectFileDialogLinuxPortal::SelectFileDialogLinuxPortal(
+     std::unique_ptr<ui::SelectFilePolicy> policy)
+     : SelectFileDialogLinux(listener, std::move(policy)) {}
+ 
+-SelectFileDialogLinuxPortal::~SelectFileDialogLinuxPortal() {
+-  if (reenable_window_event_handling_) {
+-    invoker_task_runner_->PostTask(FROM_HERE,
+-                                   std::move(reenable_window_event_handling_));
+-  }
+-}
++SelectFileDialogLinuxPortal::~SelectFileDialogLinuxPortal() = default;
+ 
+ void SelectFileDialogLinuxPortal::ListenerDestroyed() {
+   weak_factory_.InvalidateWeakPtrs();
+@@ -290,14 +299,36 @@ void SelectFileDialogLinuxPortal::SelectFileImplWithParentHandle(
      PortalFilterSet filter_set,
      base::FilePath::StringType default_extension,
      std::string parent_handle) {
@@ -75,3 +89,39 @@ index 54ad2a705c846cb23e67cc834def96bec14dda4b..a1a2600d43b9f0f646dea635665240fc
  }
  
  void SelectFileDialogLinuxPortal::SelectFileImplOnMainThread(
+@@ -406,7 +437,8 @@ dbus_xdg::Dictionary SelectFileDialogLinuxPortal::BuildOptionsDictionary(
+     }
+   }
+ 
+-  dict[kFileChooserOptionModal] = dbus_utils::Variant::Wrap<"b">(true);
++  // The window that asked stays usable while the dialog is open.
++  dict[kFileChooserOptionModal] = dbus_utils::Variant::Wrap<"b">(false);
+ 
+   return dict;
+ }
+@@ -507,14 +539,8 @@ void SelectFileDialogLinuxPortal::DialogCreatedOnInvoker() {
+   if (!host_) {
+     return;
+   }
+-  scoped_refptr<SelectFileDialogLinuxPortal> hold_this(this);
++  // The dialog can take the release of a mouse button that is held down.
+   host_->ReleaseCapture();
+-  if (!host_) {
+-    return;
+-  }
+-  reenable_window_event_handling_ =
+-      static_cast<views::DesktopWindowTreeHostLinux*>(host_.get())
+-          ->DisableEventListening();
+ }
+ 
+ void SelectFileDialogLinuxPortal::CompleteOpenOnInvoker(
+@@ -551,9 +577,6 @@ void SelectFileDialogLinuxPortal::CancelOpenOnInvoker() {
+ }
+ 
+ void SelectFileDialogLinuxPortal::UnparentOnInvoker() {
+-  if (reenable_window_event_handling_) {
+-    std::move(reenable_window_event_handling_).Run();
+-  }
+   host_ = nullptr;
+ }
+ 

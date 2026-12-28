@@ -1,0 +1,12 @@
+diff --git a/content/public/browser/web_contents_based_canceller.h b/content/public/browser/web_contents_based_canceller.h
+index b2ac45c915317f075578cdfb5eba966d3347f836..9231e943c638739cda2ba32b744baeaecb60519b 100644
+--- a/content/public/browser/web_contents_based_canceller.h
++++ b/content/public/browser/web_contents_based_canceller.h
+@@ -100,6 +100,7 @@ class CONTENT_EXPORT WebContentsBasedCanceller : public WebContentsObserver {
+   void PrimaryMainFrameWasResized(bool width_changed) override;
+   void FrameSizeChanged(RenderFrameHost* render_frame_host,
+                         const gfx::Size& new_size) override;
++  void WebContentsDestroyed() override;
+ 
+   CancelCondition condition_;
+   gfx::Size min_window_size_;

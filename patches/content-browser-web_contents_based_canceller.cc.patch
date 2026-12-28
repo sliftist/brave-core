@@ -1,0 +1,18 @@
+diff --git a/content/browser/web_contents_based_canceller.cc b/content/browser/web_contents_based_canceller.cc
+index a5841104fe9095ba6d14c5302318715bae780324..1de65ca1f87a327f48463230ae0a5453fd45b4b9 100644
+--- a/content/browser/web_contents_based_canceller.cc
++++ b/content/browser/web_contents_based_canceller.cc
+@@ -253,4 +253,13 @@ void WebContentsBasedCanceller::FrameSizeChanged(
+   }
+ }
+ 
++void WebContentsBasedCanceller::WebContentsDestroyed() {
++  // A tab that is closed is not always hidden or navigated first.
++  if (cancel_callback_.is_null() ||
++      condition_ == CancelCondition::kWindowSize) {
++    return;
++  }
++  std::move(cancel_callback_).Run();
++}
++
+ }  // namespace content
