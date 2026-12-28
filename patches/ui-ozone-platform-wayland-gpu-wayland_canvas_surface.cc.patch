@@ -1,0 +1,26 @@
+diff --git a/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc b/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
+index 351295e1575b22b5c1cbe91165134bf13319eff2..d701ccd3cdf98ac538c3ab60899bc3f16d60818e 100644
+--- a/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
++++ b/ui/ozone/platform/wayland/gpu/wayland_canvas_surface.cc
+@@ -382,7 +382,6 @@ void WaylandCanvasSurface::MaybeProcessUnsubmittedFrames() {
+ void WaylandCanvasSurface::OnSubmission(uint32_t frame_id,
+                                         const gfx::SwapResult& swap_result,
+                                         gfx::GpuFenceHandle release_fence) {
+-  CHECK(release_fence.is_null(), base::NotFatalUntil::M163);
+   // We may get an OnSubmission callback for a frame that was submitted
+   // before a ResizeCanvas call, which clears all our submitted frame. Check to
+   // see if we still know about this frame. If we know about this frame
+@@ -392,10 +391,13 @@ void WaylandCanvasSurface::OnSubmission(uint32_t frame_id,
+   // is cleared so we will not know about |frame_id|. In addition to that, if
+   // the frame_id is stale, the gpu process may have just recovered from a crash
+   // so this frame_id can also be ignored.
++  // It can also be a frame of the GPU surface that the window had before, which
++  // comes with a fence.
+   if (!submitted_frame_ || submitted_frame_->frame_id != frame_id) {
+     return;
+   }
+ 
++  CHECK(release_fence.is_null(), base::NotFatalUntil::M163);
+   CHECK_EQ(size_, submitted_frame_->surface_size, base::NotFatalUntil::M163);
+ 
+   if (previous_buffer_)

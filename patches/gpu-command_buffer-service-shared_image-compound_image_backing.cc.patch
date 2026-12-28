@@ -1,0 +1,22 @@
+diff --git a/gpu/command_buffer/service/shared_image/compound_image_backing.cc b/gpu/command_buffer/service/shared_image/compound_image_backing.cc
+index 3a7acfd23324775983a778abb9be058001e97e53..fbfc636f15ec2a6128d99571758a862cf0f1868f 100644
+--- a/gpu/command_buffer/service/shared_image/compound_image_backing.cc
++++ b/gpu/command_buffer/service/shared_image/compound_image_backing.cc
+@@ -1987,7 +1987,16 @@ CompoundImageBacking::ProduceSkiaGanesh(
+   AccessParams access_params;
+   access_params.context_state = context_state;
+   std::unique_ptr<SharedImageBacking> transient_backing;
+-  auto* backing = GetOrAllocateBacking(SharedImageAccessStream::kSkia,
++  // Images of clients that draw on the CPU are uploaded for each representation
++  // by the shared memory backing. A GPU backing in here would keep its first
++  // content, as these clients don't tell when they draw again, and it would be
++  // destroyed on the display's thread, which has no GL context, when a display
++  // that composites on the CPU is the last to use the image.
++  const bool is_drawn_on_cpu =
++      usage() == SharedImageUsageSet(SHARED_IMAGE_USAGE_CPU_WRITE_ONLY);
++  auto* backing = GetOrAllocateBacking(is_drawn_on_cpu
++                                           ? SharedImageAccessStream::kMemory
++                                           : SharedImageAccessStream::kSkia,
+                                        access_params, transient_backing);
+   if (!backing) {
+     return nullptr;
