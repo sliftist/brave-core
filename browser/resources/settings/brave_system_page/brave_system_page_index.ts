@@ -27,6 +27,7 @@ import '../brave_system_page/brave_vpn_page.js'
 // </if>
 import '../brave_origin_page/brave_origin_onboarding.js'
 import '../shortcuts_page/shortcuts_page.js'
+import './video_mirror_page.js'
 
 export interface SettingsBraveSystemPageIndexElement {
   $: {
@@ -166,7 +167,7 @@ export class SettingsBraveSystemPageIndexElement extends
   }
 
   private showDefaultViews_() {
-    const views = ['system']
+    const views = ['system', 'video-mirror']
     // <if expr="enable_brave_vpn_wireguard">
     if (this.showVPNPage_) {
       views.push('vpn')

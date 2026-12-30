@@ -21,6 +21,7 @@
 #include "brave/browser/ui/views/location_bar/brave_search_conversion/promotion_button_controller.h"
 #include "brave/browser/ui/views/location_bar/brave_search_conversion/promotion_button_view.h"
 #include "brave/browser/ui/views/location_bar/brave_shields_page_info_controller.h"
+#include "brave/browser/ui/views/location_bar/video_mirror_button.h"
 #include "brave/browser/ui/views/toolbar/brave_toolbar_view.h"
 #include "brave/components/commander/common/buildflags/buildflags.h"
 #include "brave/components/playlist/core/common/buildflags/buildflags.h"
@@ -137,6 +138,12 @@ void BraveLocationBarView::Init() {
       this,
       base::BindRepeating(&BraveLocationBarView::GetWebContents,
                           base::Unretained(this))));
+  video_mirror_button_ = AddChildView(std::make_unique<VideoMirrorButton>(
+      views::TypographyProvider::Get().GetFont(
+          CONTEXT_OMNIBOX_PRIMARY, views::style::STYLE_BODY_3_EMPHASIS),
+      this,
+      base::BindRepeating(&BraveLocationBarView::GetWebContents,
+                          base::Unretained(this))));
 
   // brave action buttons
   brave_actions_ = AddChildView(
@@ -182,6 +189,10 @@ void BraveLocationBarView::Update(content::WebContents* contents) {
 
   if (gpu_access_button_) {
     gpu_access_button_->Update();
+  }
+
+  if (video_mirror_button_) {
+    video_mirror_button_->Update();
   }
 
   if (shields_page_info_controller_) {
@@ -238,6 +249,9 @@ void BraveLocationBarView::OnChangedImpl(bool suppress_animations) {
 
 std::vector<views::View*> BraveLocationBarView::GetLeftMostTrailingViews() {
   std::vector<views::View*> views;
+  if (video_mirror_button_) {
+    views.push_back(video_mirror_button_);
+  }
   if (gpu_access_button_) {
     views.push_back(gpu_access_button_);
   }
@@ -274,6 +288,11 @@ int BraveLocationBarView::GetMinimumTrailingWidth() const {
   int trailing_width = LocationBarView::GetMinimumTrailingWidth();
   const int elem_pad =
       GetLayoutConstant(LayoutConstant::kLocationBarElementPadding);
+
+  if (video_mirror_button_ && video_mirror_button_->GetVisible()) {
+    trailing_width +=
+        video_mirror_button_->GetMinimumSize().width() + elem_pad;
+  }
 
   if (gpu_access_button_ && gpu_access_button_->GetVisible()) {
     trailing_width += gpu_access_button_->GetMinimumSize().width() + elem_pad;

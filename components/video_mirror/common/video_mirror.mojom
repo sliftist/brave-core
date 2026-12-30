@@ -1,0 +1,26 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+module video_mirror.mojom;
+
+// A video element of a page, whose pictures and sound can be sent to another
+// program of this computer while it plays.
+interface VideoMirror {
+  // How large it is on the page, in pixels.
+  GetArea() => (uint64 area);
+
+  // Everything it shows and says goes to `socket` from now on, in place of the
+  // socket before. What is written there is in video_mirror_sink.h.
+  Start(handle<platform> socket);
+  Stop();
+};
+
+// One for each video element.
+interface VideoMirrorHost {
+  SetVideo(pending_remote<VideoMirror> video);
+
+  // `is_available` is false while it has no pictures, or protected ones.
+  Changed(bool is_available, bool is_playing);
+};

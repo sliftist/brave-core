@@ -16,6 +16,10 @@ brave_blink_renderer_platform_public_deps = []
 brave_blink_renderer_platform_sources = [
   "//brave/third_party/blink/renderer/platform/brave_audio_farbling_helper.cc",
   "//brave/third_party/blink/renderer/platform/brave_audio_farbling_helper.h",
+  "//brave/third_party/blink/renderer/platform/media/video_mirror_player.cc",
+  "//brave/third_party/blink/renderer/platform/media/video_mirror_player.h",
+  "//brave/third_party/blink/renderer/platform/media/video_mirror_sink.cc",
+  "//brave/third_party/blink/renderer/platform/media/video_mirror_sink.h",
 ]
 
 brave_blink_renderer_platform_deps = []
@@ -33,6 +37,8 @@ brave_blink_renderer_core_sources = [
   "//brave/third_party/blink/renderer/bindings/core/webgl/webgl_farbled_extension_handler.h",
   "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.cc",
   "//brave/third_party/blink/renderer/core/farbling/brave_session_cache.h",
+  "//brave/third_party/blink/renderer/core/html/media/video_mirror_source.cc",
+  "//brave/third_party/blink/renderer/core/html/media/video_mirror_source.h",
   "//brave/third_party/blink/renderer/core/resource_pool_limiter/resource_pool_limiter.cc",
   "//brave/third_party/blink/renderer/core/resource_pool_limiter/resource_pool_limiter.h",
 ]
@@ -41,6 +47,7 @@ brave_blink_renderer_core_deps = [
   "//brave/components/brave_shields/core/common:mojom",
   "//brave/components/brave_shields/core/common/",
   "//brave/components/brave_user_agent/common",
+  "//brave/components/video_mirror/common:video_mirror_blink",
 ]
 
 if (!is_android && !is_ios) {

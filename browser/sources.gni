@@ -137,6 +137,8 @@ if (enable_brave_wallet) {
 
 brave_chrome_browser_deps = [
   "//brave/browser/gpu_access",
+  "//brave/browser/video_mirror",
+  "//brave/components/video_mirror/common:video_mirror",
   "//base",
   "//brave/app:brave_generated_resources_grit",
   "//brave/browser:brave_global_features_impl",

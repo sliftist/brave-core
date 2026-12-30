@@ -1,0 +1,38 @@
+diff --git a/third_party/blink/renderer/core/html/media/html_video_element.cc b/third_party/blink/renderer/core/html/media/html_video_element.cc
+index 20356630e6b251a82ddc9776409170ce0878a12a..1f05195ba5a95e989d1463a70e9ef6e106e6f08d 100644
+--- a/third_party/blink/renderer/core/html/media/html_video_element.cc
++++ b/third_party/blink/renderer/core/html/media/html_video_element.cc
+@@ -30,6 +30,7 @@
+ #include "base/feature_list.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/metrics/histogram_functions.h"
++#include "brave/third_party/blink/renderer/core/html/media/video_mirror_source.h"
+ #include "cc/layers/layer.h"
+ #include "cc/paint/paint_canvas.h"
+ #include "media/base/cdm_config.h"
+@@ -220,6 +221,7 @@ Node::InsertionNotificationRequest HTMLVideoElement::InsertedInto(
+ void HTMLVideoElement::ReadyStateChanged() {
+   HTMLMediaElement::ReadyStateChanged();
+   UpdateVideoAdTaggingIfNeeded();
++  VideoMirrorSource::Update(*this);
+ }
+ 
+ void HTMLVideoElement::UpdateVideoAdTaggingIfNeeded() {
+@@ -541,6 +543,7 @@ void HTMLVideoElement::ReportVisibility(bool meets_visibility_threshold) {
+ }
+ 
+ void HTMLVideoElement::OnCdmAttached(const media::CdmConfig& cdm_config) {
++  VideoMirrorSource::Update(*this);
+   if (!base::FeatureList::IsEnabled(media::kEncryptedMediaOcclusionTracking)) {
+     return;
+   }
+@@ -707,6 +710,9 @@ void HTMLVideoElement::OnLoadFinished() {
+ }
+ 
+ void HTMLVideoElement::UpdateVideoVisibilityTracker() {
++  // It is called whenever the video begins or stops to play, and when its
++  // player is gone.
++  VideoMirrorSource::Update(*this);
+   if (!visibility_tracker_) {
+     return;
+   }

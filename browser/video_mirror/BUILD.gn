@@ -1,0 +1,26 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this file,
+# You can obtain one at https://mozilla.org/MPL/2.0/.
+
+source_set("video_mirror") {
+  sources = [
+    "video_mirror_device.cc",
+    "video_mirror_device.h",
+    "video_mirror_tab.cc",
+    "video_mirror_tab.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//brave/components/video_mirror/common:video_mirror",
+    "//content/public/browser",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    "//mojo/public/cpp/platform",
+    "//net",
+    "//url",
+  ]
+}

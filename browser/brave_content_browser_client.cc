@@ -46,6 +46,7 @@
 #include "brave/browser/ui/webui/skus_internals_ui.h"
 #include "brave/browser/updater/buildflags.h"
 #include "brave/browser/url_sanitizer/url_sanitizer_service_factory.h"
+#include "brave/browser/video_mirror/video_mirror_tab.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "brave/components/body_sniffer/body_sniffer_throttle.h"
 #include "brave/components/brave_account/features.h"
@@ -1060,6 +1061,8 @@ void BraveContentBrowserClient::RegisterBrowserInterfaceBindersForFrame(
       render_frame_host, map);
   map->Add<cosmetic_filters::mojom::CosmeticFiltersResources>(
       base::BindRepeating(&BindCosmeticFiltersResources));
+  map->Add<video_mirror::mojom::VideoMirrorHost>(
+      base::BindRepeating(&video_mirror::VideoMirrorTab::BindHost));
   map->Add<misc_metrics::mojom::Web3Metrics>(
       base::BindRepeating(&BindWeb3Metrics));
   if (brave_search::IsDefaultAPIEnabled()) {

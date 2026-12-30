@@ -21,6 +21,8 @@ source_set("location_bar") {
     "brave_shields_page_info_controller.h",
     "gpu_access_button.cc",
     "gpu_access_button.h",
+    "video_mirror_button.cc",
+    "video_mirror_button.h",
   ]
 
   deps = [
@@ -33,6 +35,7 @@ source_set("location_bar") {
     "//brave/browser/ui/page_info",
     "//brave/browser/ui/tabs:tabs_public",
     "//brave/browser/ui/views/page_info",
+    "//brave/browser/video_mirror",
     "//brave/components/brave_search_conversion",
     "//brave/components/commander/browser",
     "//brave/components/commander/common",

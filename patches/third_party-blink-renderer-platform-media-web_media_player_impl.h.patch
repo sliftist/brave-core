@@ -1,0 +1,39 @@
+diff --git a/third_party/blink/renderer/platform/media/web_media_player_impl.h b/third_party/blink/renderer/platform/media/web_media_player_impl.h
+index 0edfce33150bbe04353ebb010c9849dffd156924..7e291b2e5fb7fc71ceb919cbca03b6dd930537c8 100644
+--- a/third_party/blink/renderer/platform/media/web_media_player_impl.h
++++ b/third_party/blink/renderer/platform/media/web_media_player_impl.h
+@@ -24,6 +24,7 @@
+ #include "base/time/time.h"
+ #include "base/timer/elapsed_timer.h"
+ #include "base/timer/timer.h"
++#include "brave/third_party/blink/renderer/platform/media/video_mirror_player.h"
+ #include "build/build_config.h"
+ #include "media/base/cdm_config.h"
+ #include "media/base/data_source.h"
+@@ -126,8 +127,14 @@ class PLATFORM_EXPORT WebMediaPlayerImpl
+       public media::Pipeline::Client,
+       public media::MediaObserverClient,
+       public media::DemuxerManager::Client,
+-      public WebSurfaceLayerBridgeObserver {
++      public WebSurfaceLayerBridgeObserver,
++      public VideoMirrorPlayer {
+  public:
++  // VideoMirrorPlayer implementation.
++  bool CanMirror() const override;
++  void StartMirror(scoped_refptr<VideoMirrorSink> sink) override;
++  void StopMirror() override;
++
+   // Constructs a WebMediaPlayer implementation using Chromium's media stack.
+   // |delegate| and |renderer_factory_selector| must not be null.
+   WebMediaPlayerImpl(
+@@ -884,6 +891,10 @@ class PLATFORM_EXPORT WebMediaPlayerImpl
+   // Routes audio playback to either AudioRendererSink or WebAudio.
+   scoped_refptr<WebAudioSourceProviderImpl> audio_source_provider_;
+ 
++  // Before `audio_source_provider_`, for a mirror.
++  scoped_refptr<VideoMirrorAudioTap> audio_tap_;
++  bool has_mirror_ = false;
++
+   // Manages the lifetime of the DataSource, and soon the Demuxer.
+   std::unique_ptr<media::DemuxerManager> demuxer_manager_;
+ 

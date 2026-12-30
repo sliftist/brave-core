@@ -1,5 +1,5 @@
 diff --git a/third_party/blink/renderer/platform/media/web_media_player_impl.cc b/third_party/blink/renderer/platform/media/web_media_player_impl.cc
-index eb6d6f364d2fc4fb3df8190a85b97be2193c89a6..53f51f60480f93ae615ea7a7bc175543c1b536a9 100644
+index eb6d6f364d2fc4fb3df8190a85b97be2193c89a6..442d034612c2f9463923dac89f5c00eb4e6d9af5 100644
 --- a/third_party/blink/renderer/platform/media/web_media_player_impl.cc
 +++ b/third_party/blink/renderer/platform/media/web_media_player_impl.cc
 @@ -2,6 +2,8 @@
@@ -11,7 +11,44 @@ index eb6d6f364d2fc4fb3df8190a85b97be2193c89a6..53f51f60480f93ae615ea7a7bc175543
  #include "third_party/blink/renderer/platform/media/web_media_player_impl.h"
  
  #include <algorithm>
-@@ -2158,6 +2160,9 @@ void WebMediaPlayerImpl::OnMetadata(const media::PipelineMetadata& metadata) {
+@@ -472,7 +474,8 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
+     bool is_background_video_track_optimization_supported,
+     std::unique_ptr<media::Demuxer> demuxer_override,
+     scoped_refptr<ThreadSafeBrowserInterfaceBrokerProxy> remote_interfaces)
+-    : frame_scheduler_(frame_scheduler),
++    : VideoMirrorPlayer(this),
++      frame_scheduler_(frame_scheduler),
+       has_transient_user_activation_cb_(
+           std::move(has_transient_user_activation_cb)),
+       main_task_runner_(
+@@ -612,6 +615,7 @@ WebMediaPlayerImpl::WebMediaPlayerImpl(
+   audio_source_provider_ = base::MakeRefCounted<WebAudioSourceProviderImpl>(
+       std::move(audio_renderer_sink), media_log_.get(),
+       std::move(on_audio_source_provider_set_client_callback));
++  audio_tap_ = base::MakeRefCounted<VideoMirrorAudioTap>(audio_source_provider_);
+ 
+   if (observer_)
+     observer_->SetClient(this);
+@@ -1711,6 +1715,7 @@ void WebMediaPlayerImpl::OnEncryptedMediaInitData(
+   // Recreate the watch time reporter if necessary.
+   const bool was_encrypted = is_encrypted_;
+   is_encrypted_ = true;
++  StopMirror();
+   if (!was_encrypted) {
+     media_metrics_provider_->SetIsEME();
+     if (watch_time_reporter_)
+@@ -1795,6 +1800,10 @@ void WebMediaPlayerImpl::SetCdmInternal(WebContentDecryptionModule* cdm) {
+ 
+   const bool was_encrypted = is_encrypted_;
+   is_encrypted_ = true;
++  // Null while the player is made.
++  if (audio_tap_) {
++    StopMirror();
++  }
+ 
+   // Recreate the watch time reporter if necessary.
+   if (!was_encrypted) {
+@@ -2158,6 +2167,9 @@ void WebMediaPlayerImpl::OnMetadata(const media::PipelineMetadata& metadata) {
    }
  
    if (HasVideo()) {
@@ -21,3 +58,53 @@ index eb6d6f364d2fc4fb3df8190a85b97be2193c89a6..53f51f60480f93ae615ea7a7bc175543
      media_metrics_provider_->SetHasVideo(metadata.video_decoder_config.codec());
      RecordEncryptionScheme("Video",
                             metadata.video_decoder_config.encryption_scheme());
+@@ -3038,7 +3050,7 @@ std::unique_ptr<media::Renderer> WebMediaPlayerImpl::CreateRenderer(
+   }
+ 
+   return renderer_factory_selector_->GetCurrentFactory()->CreateRenderer(
+-      media_task_runner_, worker_task_runner_, audio_source_provider_.get(),
++      media_task_runner_, worker_task_runner_, audio_tap_.get(),
+       compositor_.get(), std::move(request_overlay_info_cb),
+       client_->TargetColorSpace());
+ }
+@@ -4114,7 +4126,40 @@ bool WebMediaPlayerImpl::HasUnmutedAudio() const {
+   return HasAudio() && has_been_audible;
+ }
+ 
++bool WebMediaPlayerImpl::CanMirror() const {
++  return HasVideo() && !is_encrypted_ && !cdm_config_;
++}
++
++void WebMediaPlayerImpl::StartMirror(scoped_refptr<VideoMirrorSink> sink) {
++  DCHECK(main_task_runner_->BelongsToCurrentThread());
++  has_mirror_ = true;
++  audio_tap_->SetMirror(sink);
++  // `compositor_` is destroyed on the same task runner, later.
++  PostCrossThreadTask(
++      *vfc_task_runner_, FROM_HERE,
++      CrossThreadBindOnce(&VideoFrameCompositor::SetMirror,
++                          CrossThreadUnretained(compositor_.get()),
++                          std::move(sink)));
++}
++
++void WebMediaPlayerImpl::StopMirror() {
++  DCHECK(main_task_runner_->BelongsToCurrentThread());
++  if (!has_mirror_) {
++    return;
++  }
++  has_mirror_ = false;
++  audio_tap_->SetMirror(nullptr);
++  PostCrossThreadTask(*vfc_task_runner_, FROM_HERE,
++                      CrossThreadBindOnce(
++                          &VideoFrameCompositor::SetMirror,
++                          CrossThreadUnretained(compositor_.get()),
++                          scoped_refptr<VideoMirrorSink>()));
++}
++
+ bool WebMediaPlayerImpl::IsVideoBeingCaptured() const {
++  if (has_mirror_) {
++    return true;
++  }
+   // 5 seconds chosen arbitrarily since most videos are never captured.
+   return tick_clock_->NowTicks() - last_frame_request_time_ < base::Seconds(5);
+ }

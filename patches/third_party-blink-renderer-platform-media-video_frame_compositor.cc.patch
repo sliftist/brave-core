@@ -1,0 +1,48 @@
+diff --git a/third_party/blink/renderer/platform/media/video_frame_compositor.cc b/third_party/blink/renderer/platform/media/video_frame_compositor.cc
+index a0e4a3f1042007d8b4f5ba64047191142ba97696..63bce3aac54f905894b9283023a6258475ad2402 100644
+--- a/third_party/blink/renderer/platform/media/video_frame_compositor.cc
++++ b/third_party/blink/renderer/platform/media/video_frame_compositor.cc
+@@ -27,6 +27,8 @@ using RenderingMode = ::media::VideoRendererSink::RenderCallback::RenderingMode;
+ // background rendering to keep the Render() callbacks moving.
+ const int kBackgroundRenderingTimeoutMs = 250;
+ const int kForceBeginFramesTimeoutMs = 1000;
++// More often than the pictures of any video change.
++const int kMirrorIntervalMs = 8;
+ 
+ // static
+ constexpr const char VideoFrameCompositor::kTracingCategory[];
+@@ -386,6 +388,9 @@ bool VideoFrameCompositor::ProcessNewFrame(
+     // subsequent PutCurrentFrame() call it will mark it as rendered.
+     rendered_last_frame_ = false;
+ 
++    if (mirror_) {
++      mirror_->AddPicture(frame, presentation_time);
++    }
+     SetCurrentFrame_Locked(std::move(frame), presentation_time);
+     frame_presented_cb = std::move(new_presented_frame_cb_);
+   }
+@@ -415,6 +420,24 @@ void VideoFrameCompositor::SetForceSubmit(bool force_submit) {
+     submitter_->SetForceSubmit(force_submit);
+ }
+ 
++void VideoFrameCompositor::SetMirror(scoped_refptr<VideoMirrorSink> mirror) {
++  DCHECK(task_runner_->BelongsToCurrentThread());
++  mirror_ = std::move(mirror);
++  if (!mirror_) {
++    mirror_timer_.Stop();
++    return;
++  }
++  if (current_frame_) {
++    mirror_->AddPicture(current_frame_, tick_clock_->NowTicks());
++  }
++  // Does nothing while the page or the window drives the pictures.
++  mirror_timer_.Start(
++      FROM_HERE, base::Milliseconds(kMirrorIntervalMs),
++      ConvertToBaseRepeatingCallback(CrossThreadBindRepeating(
++          &VideoFrameCompositor::UpdateCurrentFrameIfStale,
++          CrossThreadUnretained(this), UpdateType::kBypassClient)));
++}
++
+ base::TimeDelta VideoFrameCompositor::GetLastIntervalWithoutLock()
+     NO_THREAD_SAFETY_ANALYSIS {
+   DCHECK(task_runner_->BelongsToCurrentThread());

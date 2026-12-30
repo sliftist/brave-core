@@ -1,0 +1,75 @@
+<style include="settings-shared cr-shared-style">
+  .dot {
+    background: var(--leo-color-systemfeedback-error-icon);
+    border-radius: 50%;
+    flex-shrink: 0;
+    height: 10px;
+    margin-inline-end: 12px;
+    width: 10px;
+  }
+
+  .dot[state=found] {
+    background: var(--leo-color-systemfeedback-warning-icon);
+  }
+
+  .dot[state=paired] {
+    background: var(--leo-color-systemfeedback-success-icon);
+  }
+
+  .address {
+    font-family: monospace;
+    user-select: text;
+  }
+
+  .problem {
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  cr-input {
+    --cr-input-error-display: none;
+    margin-inline-end: 12px;
+    width: 180px;
+  }
+</style>
+
+<settings-section page-title="Play in VR">
+  <div class="cr-row first two-line">
+    <div class="dot" state$="[[state_]]"></div>
+    <div class="flex cr-padded-text">
+      <div id="summary">[[summary_]]</div>
+      <div class="secondary problem">[[status_.problem]]</div>
+    </div>
+    <cr-button id="check" disabled="[[isBusy_]]" on-click="check_">
+      Check now
+    </cr-button>
+  </div>
+  <template is="dom-if" if="[[canPair_(state_, asksCode_)]]">
+    <div class="cr-row">
+      <div class="flex"></div>
+      <cr-button class="action-button" disabled="[[isBusy_]]"
+          on-click="showCode_">
+        Pair
+      </cr-button>
+    </div>
+  </template>
+  <template is="dom-if" if="[[asksCode_]]">
+    <div class="cr-row">
+      <div class="flex cr-padded-text">Code shown in the headset</div>
+      <cr-input id="code" value="{{code_}}" inputmode="numeric" autofocus
+          on-keydown="onKey_">
+      </cr-input>
+      <cr-button class="action-button" disabled="[[isBusy_]]" on-click="pair_">
+        Pair
+      </cr-button>
+    </div>
+  </template>
+  <div class="cr-row">
+    <div class="flex cr-padded-text">Video AR on this computer</div>
+    <div class="secondary address">[[status_.computer]]</div>
+  </div>
+  <div class="cr-row" hidden$="[[!status_.headset]]">
+    <div class="flex cr-padded-text">Headset</div>
+    <div class="secondary address">[[status_.headset]]</div>
+  </div>
+</settings-section>
