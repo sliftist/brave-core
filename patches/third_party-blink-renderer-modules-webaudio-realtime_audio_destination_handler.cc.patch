@@ -1,0 +1,23 @@
+diff --git a/third_party/blink/renderer/modules/webaudio/realtime_audio_destination_handler.cc b/third_party/blink/renderer/modules/webaudio/realtime_audio_destination_handler.cc
+index e17abd89aa30eeea383e1df6455a80317ee5a771..41096a272c9e22cb4739218ae0b97930527f4213 100644
+--- a/third_party/blink/renderer/modules/webaudio/realtime_audio_destination_handler.cc
++++ b/third_party/blink/renderer/modules/webaudio/realtime_audio_destination_handler.cc
+@@ -6,6 +6,8 @@
+ 
+ #include "base/feature_list.h"
+ #include "base/metrics/histogram_macros.h"
++#include "brave/third_party/blink/renderer/core/html/media/video_mirror_drawn.h"
++#include "brave/third_party/blink/renderer/platform/media/video_mirror_speakers.h"
+ #include "media/base/output_device_info.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/platform/modules/webrtc/webrtc_logging.h"
+@@ -424,6 +426,9 @@ void RealtimeAudioDestinationHandler::StartPlatformDestination() {
+     return;
+   }
+ 
++  platform_destination_->SetMirrorSpeakers(
++      VideoMirrorDrawn::SpeakersOf(Context()->GetExecutionContext()));
++
+   if (platform_destination_->IsPlaying()) {
+     return;
+   }

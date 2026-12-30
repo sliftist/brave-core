@@ -8,8 +8,10 @@
 #include <utility>
 
 #include "base/memory/ref_counted.h"
+#include "brave/third_party/blink/renderer/core/html/media/video_mirror_drawn.h"
 #include "brave/third_party/blink/renderer/platform/media/video_mirror_player.h"
 #include "brave/third_party/blink/renderer/platform/media/video_mirror_sink.h"
+#include "brave/third_party/blink/renderer/platform/media/video_mirror_speakers.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/web_media_player.h"
 #include "third_party/blink/renderer/core/dom/document.h"
@@ -70,6 +72,11 @@ void VideoMirrorSource::Start(mojo::PlatformHandle socket) {
     return;
   }
   sink_ = base::MakeRefCounted<VideoMirrorSink>(socket.TakeFD());
+  // Some pages play the sound of a silent element by themselves.
+  speakers_ = VideoMirrorDrawn::SpeakersOf(context_);
+  if (speakers_) {
+    speakers_->SetMirror(sink_);
+  }
   Attach();
 }
 
@@ -77,6 +84,10 @@ void VideoMirrorSource::Stop() {
   if (VideoMirrorPlayer* player = VideoMirrorPlayer::Of(player_.get())) {
     player->StopMirror();
   }
+  if (speakers_) {
+    speakers_->ClearMirror(sink_.get());
+  }
+  speakers_ = nullptr;
   player_ = nullptr;
   sink_ = nullptr;
 }
@@ -99,6 +110,9 @@ void VideoMirrorSource::UpdateNow() {
   }
   if (!host_.is_bound()) {
     return;
+  }
+  if (sink_ && is_playing && !is_playing_) {
+    sink_->Played();
   }
   is_available_ = is_available;
   is_playing_ = is_playing;

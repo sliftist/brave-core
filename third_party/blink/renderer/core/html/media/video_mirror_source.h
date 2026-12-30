@@ -20,6 +20,7 @@ namespace blink {
 class ExecutionContext;
 class HTMLVideoElement;
 class VideoMirrorSink;
+class VideoMirrorSpeakers;
 class WebMediaPlayer;
 
 // Lets the browser have what a video element shows sent to another program. It
@@ -58,6 +59,8 @@ class CORE_EXPORT VideoMirrorSource final
       receiver_;
   WeakMember<ExecutionContext> context_;
   scoped_refptr<VideoMirrorSink> sink_;
+  // Of the page, while there is a sink.
+  scoped_refptr<VideoMirrorSpeakers> speakers_;
   // The one that sends to it.
   base::WeakPtr<WebMediaPlayer> player_;
   bool is_available_ = false;

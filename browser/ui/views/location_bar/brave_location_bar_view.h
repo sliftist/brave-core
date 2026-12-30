@@ -31,6 +31,7 @@ class RewardsBrowserTest;
 class GpuAccessButton;
 class SkPath;
 class VideoMirrorButton;
+class VideoMirrorCodeField;
 
 namespace policy {
 FORWARD_DECLARE_TEST(BraveRewardsPolicyTest, RewardsIconIsHidden);
@@ -112,6 +113,7 @@ class BraveLocationBarView : public LocationBarView {
   bool ignore_layout_ = false;
   std::unique_ptr<ViewShadow> shadow_;
   raw_ptr<GpuAccessButton> gpu_access_button_ = nullptr;
+  raw_ptr<VideoMirrorCodeField> video_mirror_code_field_ = nullptr;
   raw_ptr<VideoMirrorButton> video_mirror_button_ = nullptr;
   raw_ptr<BraveActionsContainer> brave_actions_ = nullptr;
   std::unique_ptr<PromotionButtonController> promotion_controller_;

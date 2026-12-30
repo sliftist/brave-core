@@ -24,8 +24,8 @@ void VideoMirrorHandler::RegisterMessages() {
       base::BindRepeating(&VideoMirrorHandler::HandleCheck,
                           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
-      "showVideoMirrorCode",
-      base::BindRepeating(&VideoMirrorHandler::HandleShowCode,
+      "getVideoMirrorDevice",
+      base::BindRepeating(&VideoMirrorHandler::HandleGet,
                           base::Unretained(this)));
   web_ui()->RegisterMessageCallback(
       "pairVideoMirrorDevice",
@@ -41,8 +41,8 @@ void VideoMirrorHandler::HandleCheck(const base::ListValue& args) {
   VideoMirrorDevice::Get()->Check(Answer(args));
 }
 
-void VideoMirrorHandler::HandleShowCode(const base::ListValue& args) {
-  VideoMirrorDevice::Get()->ShowCode(Answer(args));
+void VideoMirrorHandler::HandleGet(const base::ListValue& args) {
+  VideoMirrorDevice::Get()->Refresh(Answer(args));
 }
 
 void VideoMirrorHandler::HandlePair(const base::ListValue& args) {

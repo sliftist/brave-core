@@ -1,0 +1,21 @@
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_external_texture.cc b/third_party/blink/renderer/modules/webgpu/gpu_external_texture.cc
+index aae1d0b3b7e1dbb425b551ab0e5ee7b917f14a33..da308c13c3638f560a232fd0d23462d90a0a21cf 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_external_texture.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_external_texture.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/modules/webgpu/gpu_external_texture.h"
+ 
++#include "brave/third_party/blink/renderer/core/html/media/video_mirror_drawn.h"
+ #include "media/base/video_frame.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_gpu_external_texture_descriptor.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_gpu_texture_view_descriptor.h"
+@@ -270,6 +271,8 @@ GPUExternalTexture* GPUExternalTexture::FromVideoFrame(
+       GetExternalTextureSourceFromVideoFrame(frame, exception_state);
+   if (!source.valid)
+     return nullptr;
++  VideoMirrorDrawn::Add(cache->device()->GetExecutionContext(),
++                        /*canvas=*/nullptr, source.media_video_frame);
+ 
+   GPUExternalTexture* external_texture = GPUExternalTexture::CreateImpl(
+       cache, webgpu_desc, source.media_video_frame, std::nullopt,

@@ -50,7 +50,7 @@ class VideoMirrorTab : public content::WebContentsObserver,
 
   ~VideoMirrorTab() override;
 
-  // There is a headset, and a video on the page.
+  // There is a headset, and a video of the page plays.
   bool CanMirror() const;
   bool is_mirroring() const { return !!connection_; }
   void Toggle();

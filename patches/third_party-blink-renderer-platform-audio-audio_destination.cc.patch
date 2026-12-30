@@ -1,0 +1,42 @@
+diff --git a/third_party/blink/renderer/platform/audio/audio_destination.cc b/third_party/blink/renderer/platform/audio/audio_destination.cc
+index 13a4efe2e56e9f961b88cdbd583a1048b026cf45..a73d706b7d84e48e3f3a04d9395d9679e592934e 100644
+--- a/third_party/blink/renderer/platform/audio/audio_destination.cc
++++ b/third_party/blink/renderer/platform/audio/audio_destination.cc
+@@ -39,6 +39,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "base/trace_event/trace_event.h"
++#include "brave/third_party/blink/renderer/platform/media/video_mirror_speakers.h"
+ #include "media/audio/audio_features.h"
+ #include "media/base/audio_bus.h"
+ #include "media/base/audio_glitch_info.h"
+@@ -121,6 +122,13 @@ AudioDestination::~AudioDestination() {
+   Stop();
+ }
+ 
++void AudioDestination::SetMirrorSpeakers(
++    scoped_refptr<VideoMirrorSpeakers> speakers) {
++  if (!mirror_speakers_) {
++    mirror_speakers_ = std::move(speakers);
++  }
++}
++
+ int AudioDestination::Render(base::TimeDelta delay,
+                              base::TimeTicks delay_timestamp,
+                              const media::AudioGlitchInfo& glitch_info,
+@@ -160,6 +168,15 @@ int AudioDestination::Render(base::TimeDelta delay,
+     return 0;
+   }
+ 
++  // Once `dest` is filled, in whichever way.
++  absl::Cleanup mirror = [this, dest, heard = delay_timestamp + delay] {
++    // The first ones have no time yet.
++    if (mirror_speakers_ && heard > base::TimeTicks() + base::Seconds(1)) {
++      mirror_speakers_->Take(this, *dest, web_audio_device_->SampleRate(),
++                             heard);
++    }
++  };
++
+   // Associate the destination data array with the output bus.
+   for (unsigned i = 0; i < number_of_output_channels_; ++i) {
+     output_bus_->SetChannelMemory(i, dest->channel(i).first(number_of_frames));

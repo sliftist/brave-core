@@ -46,10 +46,13 @@ constexpr int kShorterSide = 1080;
 // Pictures that may wait for the writer. More only means that it is too slow.
 constexpr int kMostWaiting = 3;
 constexpr int kChannels = 2;
+// Once what is heard was silent for so long, another sound may take its place.
+constexpr base::TimeDelta kOtherSoundAfter = base::Seconds(1);
 // Room for about two pictures, so that the writer seldom waits.
 constexpr int kSocketBytes = 8 * 1024 * 1024;
 
-enum class Kind : uint32_t { kPicture = 1, kSound = 2 };
+// Nothing follows the header of kPlayed.
+enum class Kind : uint32_t { kPicture = 1, kSound = 2, kPlayed = 3 };
 
 // Everything is little endian, as on every computer this runs on.
 struct Header {
@@ -159,6 +162,13 @@ class VideoMirrorSink::Writer {
     header.first = sample_rate;
     header.second = kChannels;
     Write(header, {base::as_byte_span(samples_)});
+  }
+
+  void WritePlayed() {
+    Header header = {};
+    header.kind = static_cast<uint32_t>(Kind::kPlayed);
+    header.time = Microseconds(base::TimeTicks::Now());
+    Write(header, {});
   }
 
  private:
@@ -405,17 +415,34 @@ void VideoMirrorSink::AddPicture(scoped_refptr<media::VideoFrame> frame,
   writer_.AsyncCall(&Writer::WritePicture).WithArgs(std::move(frame), shown);
 }
 
-void VideoMirrorSink::AddSound(const media::AudioBus& sound,
+void VideoMirrorSink::AddSound(const void* from,
+                               const media::AudioBus& sound,
                                int sample_rate,
-                               base::TimeTicks heard) {
+                               base::TimeTicks heard,
+                               float volume) {
+  {
+    base::AutoLock lock(lock_);
+    const uintptr_t source = reinterpret_cast<uintptr_t>(from);
+    const bool is_loud = volume > 0 && !sound.AreFramesZero();
+    if (source != sound_from_) {
+      if (!is_loud ||
+          (sound_from_ && heard - last_loud_ < kOtherSoundAfter)) {
+        return;
+      }
+      sound_from_ = source;
+    }
+    if (is_loud) {
+      last_loud_ = heard;
+    }
+  }
   auto copy = media::AudioBus::Create(sound.channels(), sound.frames());
   sound.CopyTo(copy.get());
   writer_.AsyncCall(&Writer::WriteSound)
-      .WithArgs(std::move(copy), sample_rate, heard, volume_.load());
+      .WithArgs(std::move(copy), sample_rate, heard, volume);
 }
 
-void VideoMirrorSink::SetVolume(double volume) {
-  volume_ = volume;
+void VideoMirrorSink::Played() {
+  writer_.AsyncCall(&Writer::WritePlayed);
 }
 
 }  // namespace blink

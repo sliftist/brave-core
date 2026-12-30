@@ -51,9 +51,6 @@ void VideoMirrorAudioTap::SetMirror(scoped_refptr<VideoMirrorSink> mirror) {
   base::AutoLock lock(lock_);
   has_mirror_ = !!mirror;
   mirror_ = std::move(mirror);
-  if (mirror_) {
-    mirror_->SetVolume(volume_);
-  }
 }
 
 void VideoMirrorAudioTap::Initialize(const media::AudioParameters& params,
@@ -87,9 +84,6 @@ bool VideoMirrorAudioTap::SetVolume(double volume) {
   {
     base::AutoLock lock(lock_);
     volume_ = volume;
-    if (mirror_) {
-      mirror_->SetVolume(volume);
-    }
   }
   return to_->SetVolume(volume);
 }
@@ -126,7 +120,10 @@ int VideoMirrorAudioTap::Render(base::TimeDelta delay,
     if (mirror_) {
       // The rest may be anything.
       dest->ZeroFramesPartial(frames, dest->frames() - frames);
-      mirror_->AddSound(*dest, sample_rate_, delay_timestamp + delay);
+      mirror_->AddSound(this, *dest, sample_rate_, delay_timestamp + delay,
+                        volume_);
+      // It is heard there, and not here too.
+      dest->Zero();
     }
   }
   return frames;

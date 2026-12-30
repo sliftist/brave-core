@@ -142,6 +142,10 @@ VideoMirrorDevice::VideoMirrorDevice() {
 
 VideoMirrorDevice::~VideoMirrorDevice() = default;
 
+void VideoMirrorDevice::Refresh(StatusCallback callback) {
+  Ask("GET", "/browser/device", std::move(callback));
+}
+
 void VideoMirrorDevice::Check(StatusCallback callback) {
   Ask("POST", "/browser/look", std::move(callback));
 }
@@ -171,7 +175,7 @@ void VideoMirrorDevice::Look() {
     return;
   }
   is_looking_ = true;
-  Ask("GET", "/browser/device",
+  Refresh(
       base::BindOnce([](VideoMirrorDevice* self,
                         const Status&) { self->is_looking_ = false; },
                      base::Unretained(this)));

@@ -27,7 +27,7 @@ class VideoMirrorHandler : public settings::SettingsPageUIHandler {
   void OnJavascriptDisallowed() override;
 
   void HandleCheck(const base::ListValue& args);
-  void HandleShowCode(const base::ListValue& args);
+  void HandleGet(const base::ListValue& args);
   void HandlePair(const base::ListValue& args);
   video_mirror::VideoMirrorDevice::StatusCallback Answer(
       const base::ListValue& args);

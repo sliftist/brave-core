@@ -194,7 +194,7 @@ VideoMirrorTab::~VideoMirrorTab() {
 bool VideoMirrorTab::CanMirror() const {
   return VideoMirrorDevice::Get()->is_found() &&
          std::ranges::any_of(videos_, [this](const auto& entry) {
-           return IsUsable(*entry.second);
+           return entry.second->is_playing && IsUsable(*entry.second);
          });
 }
 

@@ -58,10 +58,15 @@ class VideoMirrorDevice {
   bool is_found() const { return status_ && status_->is_found; }
   bool is_paired() const { return status_ && status_->is_paired; }
 
-  // Looks everywhere in the network now.
+  // What is known now.
+  void Refresh(StatusCallback callback);
+
+  // Looks everywhere in the network now, and has one that isn't paired show its
+  // code.
   void Check(StatusCallback callback);
 
-  // Has the headset show a code, and gives it what was typed.
+  // Has the headset show a code, and gives it what was typed. After a wrong one
+  // it still shows it, or another one.
   void ShowCode(StatusCallback callback);
   void Pair(const std::string& code, StatusCallback callback);
 

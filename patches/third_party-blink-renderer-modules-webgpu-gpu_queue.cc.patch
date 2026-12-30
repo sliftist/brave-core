@@ -1,0 +1,23 @@
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_queue.cc b/third_party/blink/renderer/modules/webgpu/gpu_queue.cc
+index 76017b74b8cb8c87f88336346742031a89a260e4..41d965b3765a6f93f423cfae4ba4c6f7c3801cc3 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_queue.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_queue.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <cmath>
+ 
++#include "brave/third_party/blink/renderer/core/html/media/video_mirror_drawn.h"
+ #include "build/build_config.h"
+ #include "gpu/command_buffer/client/shared_image_interface.h"
+ #include "gpu/command_buffer/client/webgpu_interface.h"
+@@ -353,6 +354,10 @@ void GPUQueue::copyExternalImageToTexture(
+       GetExternalSourceFromExternalImage(
+           copyImage->source(), {destination->premultipliedAlpha(), color_space},
+           exception_state);
++  if (source && copyImage->source()->IsVideoFrame()) {
++    VideoMirrorDrawn::Add(device_->GetExecutionContext(), /*canvas=*/nullptr,
++                          source->external_texture_source.media_video_frame);
++  }
+   if (!source) {
+     if (!exception_state.HadException()) {
+       exception_state.ThrowDOMException(DOMExceptionCode::kOperationError,

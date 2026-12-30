@@ -1,0 +1,32 @@
+diff --git a/third_party/blink/renderer/platform/audio/audio_destination.h b/third_party/blink/renderer/platform/audio/audio_destination.h
+index 5c08affc951b818dde21dc6d1d4c341714d5b1f7..37301961065f419bc3139e786b70b2aacef79ee5 100644
+--- a/third_party/blink/renderer/platform/audio/audio_destination.h
++++ b/third_party/blink/renderer/platform/audio/audio_destination.h
+@@ -70,6 +70,7 @@ struct PLATFORM_EXPORT AudioDestinationTraits {
+ };
+ 
+ class PushPullFIFO;
++class VideoMirrorSpeakers;
+ class WebAudioLatencyHint;
+ class WebAudioSinkDescriptor;
+ 
+@@ -131,6 +132,9 @@ class PLATFORM_EXPORT AudioDestination final
+ 
+   bool IsPlaying() const;
+ 
++  // Only the first ones count, given before it is started.
++  void SetMirrorSpeakers(scoped_refptr<VideoMirrorSpeakers> speakers);
++
+   // This is the context sample rate, not the device one.
+   double SampleRate() const;
+ 
+@@ -258,6 +262,9 @@ class PLATFORM_EXPORT AudioDestination final
+   // engine. (i.e. DestinationNode)
+   const raw_ref<AudioIOCallback> callback_;
+ 
++  // Written before the first start, and then read by the device thread.
++  scoped_refptr<VideoMirrorSpeakers> mirror_speakers_;
++
+   // Accessed by rendering thread.
+   size_t frames_elapsed_ = 0;
+ 

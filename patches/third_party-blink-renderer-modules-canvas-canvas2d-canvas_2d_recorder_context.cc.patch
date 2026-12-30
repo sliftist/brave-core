@@ -1,0 +1,22 @@
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc b/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
+index 04f229e36de20ea494859322b6f4965ccca69c03..4940d048a994591842e32121e3e21052eda6d76c 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/canvas_2d_recorder_context.cc
+@@ -69,6 +69,7 @@
+ #include "third_party/blink/renderer/core/html/canvas/canvas_performance_monitor.h"
+ #include "third_party/blink/renderer/core/html/canvas/canvas_rendering_context.h"
+ #include "third_party/blink/renderer/core/html/canvas/canvas_rendering_context_host.h"
++#include "brave/third_party/blink/renderer/core/html/media/video_mirror_drawn.h"
+ #include "third_party/blink/renderer/core/html/canvas/html_canvas_element.h"
+ #include "third_party/blink/renderer/core/html/media/html_video_element.h"
+ #include "third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.h"
+@@ -2313,6 +2314,9 @@ void Canvas2DRecorderContext::drawImage(CanvasImageSource* image_source,
+     if (!frame) {
+       return;
+     }
++    if (const HTMLCanvasElement* canvas = HostAsHTMLCanvasElement()) {
++      VideoMirrorDrawn::Add(GetTopExecutionContext(), canvas, frame);
++    }
+ 
+     // When resizing CPU backed frames, prefer to first create an accelerated
+     // image if possible since it's much faster to scale on the GPU.

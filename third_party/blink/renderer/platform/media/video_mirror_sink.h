@@ -13,6 +13,8 @@
 #include "base/files/scoped_file.h"
 #include "base/memory/ref_counted.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/synchronization/lock.h"
+#include "base/thread_annotations.h"
 #include "base/threading/sequence_bound.h"
 #include "base/time/time.h"
 #include "third_party/blink/renderer/platform/platform_export.h"
@@ -38,12 +40,16 @@ class PLATFORM_EXPORT VideoMirrorSink
   // in the speakers.
   void AddPicture(scoped_refptr<media::VideoFrame> frame,
                   base::TimeTicks shown);
-  void AddSound(const media::AudioBus& sound,
+  // Of what sounds at once, which `from` tells apart, only one is taken: what
+  // comes from an element may come again from Web Audio.
+  void AddSound(const void* from,
+                const media::AudioBus& sound,
                 int sample_rate,
-                base::TimeTicks heard);
+                base::TimeTicks heard,
+                float volume);
 
-  // That of the player, which the sound given to AddSound() is without.
-  void SetVolume(double volume);
+  // It begins to play, also after a pause.
+  void Played();
 
  private:
   friend class base::RefCountedThreadSafe<VideoMirrorSink>;
@@ -55,7 +61,11 @@ class PLATFORM_EXPORT VideoMirrorSink
   // Pictures the writer has not done yet. Shared with it, since it can outlive
   // this.
   scoped_refptr<base::RefCountedData<std::atomic<int>>> waiting_;
-  std::atomic<float> volume_{1.0f};
+
+  base::Lock lock_;
+  // What is taken, only to be compared, and when it was more than silence.
+  uintptr_t sound_from_ GUARDED_BY(lock_) = 0;
+  base::TimeTicks last_loud_ GUARDED_BY(lock_);
 };
 
 }  // namespace blink

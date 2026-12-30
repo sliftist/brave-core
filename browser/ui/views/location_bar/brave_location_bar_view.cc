@@ -138,12 +138,17 @@ void BraveLocationBarView::Init() {
       this,
       base::BindRepeating(&BraveLocationBarView::GetWebContents,
                           base::Unretained(this))));
+  video_mirror_code_field_ =
+      AddChildView(std::make_unique<VideoMirrorCodeField>(
+          views::TypographyProvider::Get().GetFont(CONTEXT_OMNIBOX_PRIMARY,
+                                                   views::style::STYLE_BODY_3)));
   video_mirror_button_ = AddChildView(std::make_unique<VideoMirrorButton>(
       views::TypographyProvider::Get().GetFont(
           CONTEXT_OMNIBOX_PRIMARY, views::style::STYLE_BODY_3_EMPHASIS),
       this,
       base::BindRepeating(&BraveLocationBarView::GetWebContents,
-                          base::Unretained(this))));
+                          base::Unretained(this)),
+      video_mirror_code_field_));
 
   // brave action buttons
   brave_actions_ = AddChildView(
@@ -251,6 +256,7 @@ std::vector<views::View*> BraveLocationBarView::GetLeftMostTrailingViews() {
   std::vector<views::View*> views;
   if (video_mirror_button_) {
     views.push_back(video_mirror_button_);
+    views.push_back(video_mirror_code_field_);
   }
   if (gpu_access_button_) {
     views.push_back(gpu_access_button_);
@@ -292,6 +298,10 @@ int BraveLocationBarView::GetMinimumTrailingWidth() const {
   if (video_mirror_button_ && video_mirror_button_->GetVisible()) {
     trailing_width +=
         video_mirror_button_->GetMinimumSize().width() + elem_pad;
+    if (video_mirror_code_field_->GetVisible()) {
+      trailing_width +=
+          video_mirror_code_field_->GetPreferredSize().width() + elem_pad;
+    }
   }
 
   if (gpu_access_button_ && gpu_access_button_->GetVisible()) {

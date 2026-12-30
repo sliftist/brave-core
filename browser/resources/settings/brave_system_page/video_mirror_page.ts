@@ -8,6 +8,7 @@ import 'chrome://resources/cr_elements/cr_input/cr_input.js';
 import '../settings_page/settings_section.js';
 import '../settings_shared.css.js';
 
+import type {CrInputElement} from 'chrome://resources/cr_elements/cr_input/cr_input.js';
 import {sendWithPromise} from 'chrome://resources/js/cr.js';
 import {PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js'
 
@@ -25,12 +26,21 @@ interface Status {
 }
 
 const SUMMARIES = {
-  paired: 'Headset ready',
+  paired: 'Headset paired',
   found: 'Headset found, not paired',
   missing: 'No headset',
 }
 
-/** Pairs the headset for "Play in VR", and says why it is not found. */
+/** Of the code that the headset shows. It is given on as soon as all are there. */
+const CODE_DIGITS = 6
+
+export interface SettingsVideoMirrorPageElement {
+  $: {
+    code: CrInputElement
+  }
+}
+
+/** Says whether the headset for "Play in VR" is found, and why not. "Check now" looks for it, and one that is not paired shows its code then, which is typed beside the button. */
 export class SettingsVideoMirrorPageElement extends PolymerElement {
   static get is() {
     return 'settings-video-mirror-page'
@@ -60,7 +70,8 @@ export class SettingsVideoMirrorPageElement extends PolymerElement {
 
   override ready() {
     super.ready()
-    this.check_()
+    // The headset shows nothing only because somebody looks at the settings.
+    this.ask_('getVideoMirrorDevice')
   }
 
   private async ask_(message: string, ...values: string[]) {
@@ -74,35 +85,27 @@ export class SettingsVideoMirrorPageElement extends PolymerElement {
     }
     const when = new Date(status.checked).toLocaleTimeString()
     this.summary_ = `${SUMMARIES[this.state_]} (${when})`
-    if (this.state_ !== 'found') {
-      this.asksCode_ = false
-    }
-    return status
   }
 
-  private async check_() {
-    this.summary_ = 'Checking…'
-    await this.ask_('checkVideoMirrorDevice')
-  }
-
-  private async showCode_() {
-    const status = await this.ask_('showVideoMirrorCode')
+  private async askForCode_(message: string, ...values: string[]) {
+    await this.ask_(message, ...values)
     this.code_ = ''
-    this.asksCode_ = this.state_ === 'found' && !status.problem
-  }
-
-  private async pair_() {
-    await this.ask_('pairVideoMirrorDevice', this.code_)
-  }
-
-  private onKey_(event: KeyboardEvent) {
-    if (event.key === 'Enter' && !this.isBusy_) {
-      this.pair_()
+    this.asksCode_ = this.state_ === 'found'
+    if (this.asksCode_) {
+      requestAnimationFrame(() => this.$.code.focus())
     }
   }
 
-  private canPair_(state: string, asksCode: boolean) {
-    return state === 'found' && !asksCode
+  private check_() {
+    this.summary_ = 'Checking…'
+    return this.askForCode_('checkVideoMirrorDevice')
+  }
+
+  private onCodeInput_() {
+    const code = this.$.code.value.replace(/\D/g, '')
+    if (code.length >= CODE_DIGITS && !this.isBusy_) {
+      this.askForCode_('pairVideoMirrorDevice', code.slice(0, CODE_DIGITS))
+    }
   }
 }
 
