@@ -35,6 +35,7 @@
 #include "base/types/to_address.h"
 #include "base/values.h"
 #include "brave/browser/ui/sidebar/sidebar_utils.h"
+#include "brave/browser/ui/tabs/public/tab_load.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/tab_ui_helper.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
@@ -97,6 +98,8 @@ constexpr int kSpaReprobeMaxAttempts = 2;
 constexpr int kVisibleRefreshSeconds = 15;
 constexpr uint64_t kResourceQuantizeBytes = 16ULL * 1024ULL * 1024ULL;
 constexpr int kMinVramPollIntervalSeconds = 5;
+constexpr int kLoadSampleSeconds = 2;
+constexpr int kLoadSamplesPerVramPoll = 15;
 constexpr std::string_view kWwwHostPrefix = "www.";
 constexpr std::string_view kLocalhostHost = "localhost";
 constexpr std::string_view kFileDomainLabel = "file";
@@ -404,12 +407,24 @@ class AppTabsService {
   void Register(AppTabsController* controller) {
     EnsureInitialized();
     controllers_.push_back(controller);
+    if (!load_timer_.IsRunning()) {
+      load_subscription_ = tab_load::AddChangedCallback(base::BindRepeating(
+          [](AppTabsService* service, content::WebContents* contents) {
+            service->SchedulePublish();
+          },
+          base::Unretained(this)));
+      load_timer_.Start(FROM_HERE, base::Seconds(kLoadSampleSeconds),
+                        base::BindRepeating(&AppTabsService::SampleLoads,
+                                            base::Unretained(this)));
+    }
     SchedulePublish();
   }
 
   void Unregister(AppTabsController* controller) {
     std::erase(controllers_, controller);
     if (controllers_.empty()) {
+      load_timer_.Stop();
+      load_subscription_ = {};
       TearDownDirectory();
       return;
     }
@@ -521,6 +536,53 @@ class AppTabsService {
     SchedulePublish();
   }
 
+  void SampleLoads() {
+    if (++load_samples_ % kLoadSamplesPerVramPoll == 0) {
+      RequestVramPoll();
+    }
+    std::vector<tab_load::TabInput> inputs;
+    std::map<base::ProcessId, size_t> pid_share_counts;
+    for (AppTabsController* controller : controllers_) {
+      BrowserWindowInterface& browser = controller->browser();
+      TabStripModel* model = browser.GetTabStripModel();
+      if (browser.IsDeleteScheduled() ||
+          browser.GetProfile()->ShutdownStarted() || !model) {
+        continue;
+      }
+      for (int i = 0; i < model->count(); ++i) {
+        content::WebContents* contents = model->GetWebContentsAt(i);
+        if (!contents) {
+          continue;
+        }
+        tab_load::TabInput input;
+        input.contents = contents->GetWeakPtr();
+        contents->ForEachRenderFrameHost([&](content::RenderFrameHost* rfh) {
+          if (!rfh->IsRenderFrameLive() || !rfh->GetProcess()) {
+            return;
+          }
+          const base::Process& proc = rfh->GetProcess()->GetProcess();
+          if (proc.IsValid() && proc.Pid() > 0) {
+            input.pids.insert(proc.Pid());
+          }
+        });
+        for (base::ProcessId pid : input.pids) {
+          ++pid_share_counts[pid];
+        }
+        inputs.push_back(std::move(input));
+      }
+    }
+    for (tab_load::TabInput& input : inputs) {
+      for (base::ProcessId pid : input.pids) {
+        auto stats = gpu_stats_.process_map.find(pid);
+        if (stats != gpu_stats_.process_map.end() &&
+            !stats->second.has_duplicates) {
+          input.vram_bytes += stats->second.video_memory / pid_share_counts[pid];
+        }
+      }
+    }
+    tab_load::Sample(std::move(inputs));
+  }
+
   void PublishScheduled() {
     publish_scheduled_ = false;
     PublishNow();
@@ -539,6 +601,8 @@ class AppTabsService {
       bool is_active = false;
       base::ProcessId main_pid = 0;
       std::set<base::ProcessId> pids;
+      std::optional<int> high_gpu;
+      std::optional<int> high_cpu;
     };
     struct CollectedWindow {
       raw_ptr<AppTabsController> controller = nullptr;
@@ -588,6 +652,10 @@ class AppTabsService {
         }
         if (content::WebContents* contents = tab->GetContents()) {
           entry.domain = ExtractTabDomain(contents);
+          if (const auto* load = tab_load::TabLoad::FromWebContents(contents)) {
+            entry.high_gpu = load->GetHighValue(tab_load::Resource::kGpu);
+            entry.high_cpu = load->GetHighValue(tab_load::Resource::kCpu);
+          }
           if (content::RenderFrameHost* main_rfh =
                   contents->GetPrimaryMainFrame()) {
             if (main_rfh->IsRenderFrameLive() && main_rfh->GetProcess()) {
@@ -657,6 +725,13 @@ class AppTabsService {
             "vram", base::NumberToString(QuantizeResourceBytes(vram_bytes)));
         resources_dict.Set(
             "net", base::NumberToString(QuantizeResourceBytes(net_bytes)));
+        // Only while they are too high: megapixels a second, and percent.
+        if (entry.high_gpu) {
+          resources_dict.Set("GPU", base::NumberToString(*entry.high_gpu));
+        }
+        if (entry.high_cpu) {
+          resources_dict.Set("CPU", base::NumberToString(*entry.high_cpu));
+        }
         tab_dict.Set("resources", std::move(resources_dict));
         tabs_list.Append(std::move(tab_dict));
       }
@@ -789,6 +864,9 @@ class AppTabsService {
   bool gpu_poll_in_flight_ = false;
   base::TimeTicks last_vram_poll_;
   gpu::VideoMemoryUsageStats gpu_stats_;
+  base::RepeatingTimer load_timer_;
+  base::CallbackListSubscription load_subscription_;
+  int load_samples_ = 0;
   base::WeakPtrFactory<AppTabsService> weak_ptr_factory_{this};
 };
 

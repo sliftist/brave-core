@@ -1,0 +1,14 @@
+diff --git a/components/viz/service/frame_sinks/frame_counter.h b/components/viz/service/frame_sinks/frame_counter.h
+index 1a9c4f569f694e9bdbd75ddc4de45e2ac6bad238..a0a52442bd07a64a9db404b1fa3a8c0b35bb7cea 100644
+--- a/components/viz/service/frame_sinks/frame_counter.h
++++ b/components/viz/service/frame_sinks/frame_counter.h
+@@ -32,6 +32,9 @@ class VIZ_SERVICE_EXPORT FrameCounter {
+   void AddPresentedFrame(const FrameSinkId& frame_sink_id,
+                          base::TimeTicks present_timetamp);
+ 
++  // Add the area a submitted frame redraws.
++  void AddDamage(const FrameSinkId& frame_sink_id, uint64_t pixels);
++
+   // Takes the collected frame counts.
+   mojom::FrameCountingDataPtr TakeData();
+ 

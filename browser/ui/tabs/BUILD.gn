@@ -62,8 +62,13 @@ source_set("tabs_public") {
       "public/app_tabs_controller.h",
       "public/before_unload_ignore_controller.h",
       "public/closing_last_tab_controller.h",
+      "public/tab_load.h",
     ]
-    public_deps += [ "//chrome/browser/ui/tabs:tab_strip_model_observer" ]
+    public_deps += [
+      "//base",
+      "//chrome/browser/ui/tabs:tab_strip_model_observer",
+      "//content/public/browser",
+    ]
   }
 }
 
@@ -77,6 +82,7 @@ if (!is_android) {
       "brave_tab_features.cc",
       "closing_last_tab_controller.cc",
       "shared_pinned_tab_utils.cc",
+      "tab_load.cc",
       "vertical_tab_controller.cc",
     ]
 
@@ -124,13 +130,17 @@ if (!is_android) {
       "//chrome/common",
       "//components/prefs",
       "//components/viz/common",
+      "//components/viz/host",
       "//content/public/browser",
       "//content/public/common",
       "//gpu/ipc/common",
+      "//mojo/public/cpp/bindings",
       "//net",
+      "//services/viz/privileged/mojom",
       "//skia",
       "//third_party/widevine/cdm:buildflags",
       "//ui/aura",
+      "//ui/compositor",
       "//ui/gfx/codec",
       "//ui/gfx/geometry",
       "//ui/platform_window",

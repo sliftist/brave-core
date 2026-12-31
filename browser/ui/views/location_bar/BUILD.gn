@@ -21,6 +21,8 @@ source_set("location_bar") {
     "brave_shields_page_info_controller.h",
     "gpu_access_button.cc",
     "gpu_access_button.h",
+    "tab_load_button.cc",
+    "tab_load_button.h",
     "video_mirror_button.cc",
     "video_mirror_button.h",
   ]

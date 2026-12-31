@@ -30,6 +30,7 @@ class PromotionButtonView;
 class RewardsBrowserTest;
 class GpuAccessButton;
 class SkPath;
+class TabLoadButton;
 class VideoMirrorButton;
 class VideoMirrorCodeField;
 
@@ -112,6 +113,7 @@ class BraveLocationBarView : public LocationBarView {
   // See the comments of BraveToolbarView::Layout().
   bool ignore_layout_ = false;
   std::unique_ptr<ViewShadow> shadow_;
+  raw_ptr<TabLoadButton> tab_load_button_ = nullptr;
   raw_ptr<GpuAccessButton> gpu_access_button_ = nullptr;
   raw_ptr<VideoMirrorCodeField> video_mirror_code_field_ = nullptr;
   raw_ptr<VideoMirrorButton> video_mirror_button_ = nullptr;

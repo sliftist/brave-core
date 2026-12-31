@@ -1,0 +1,29 @@
+diff --git a/components/viz/service/frame_sinks/frame_counter.cc b/components/viz/service/frame_sinks/frame_counter.cc
+index dcf3c3709e159fc62ce332fe9cd633fe76c7b810..acefdc789cb46d9fea856ed27fb8c0fcbe02600d 100644
+--- a/components/viz/service/frame_sinks/frame_counter.cc
++++ b/components/viz/service/frame_sinks/frame_counter.cc
+@@ -38,8 +38,7 @@ void FrameCounter::AddFrameSink(const FrameSinkId& frame_sink_id,
+ 
+   auto per_sink_data = mojom::FrameCountingPerSinkData::New(
+       is_root, static_cast<std::string>(debug_label), 0,
+-      std::vector<uint16_t>());
+-  per_sink_data->presented_frames.reserve(kMaxFrameRecords);
++      std::vector<uint16_t>(), frame_sink_id, 0u);
+ 
+   frame_sink_data_[frame_sink_id] = std::move(per_sink_data);
+ }
+@@ -73,6 +72,14 @@ void FrameCounter::AddPresentedFrame(const FrameSinkId& frame_sink_id,
+   ++presented_frames[relative_index];
+ }
+ 
++void FrameCounter::AddDamage(const FrameSinkId& frame_sink_id,
++                             uint64_t pixels) {
++  auto it = frame_sink_data_.find(frame_sink_id);
++  if (it != frame_sink_data_.end()) {
++    it->second->damaged_pixels += pixels;
++  }
++}
++
+ mojom::FrameCountingDataPtr FrameCounter::TakeData() {
+   mojom::FrameCountingDataPtr data = mojom::FrameCountingData::New();
+   for (auto& [sink_id, per_sink_data] : frame_sink_data_) {

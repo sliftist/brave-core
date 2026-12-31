@@ -1,0 +1,14 @@
+diff --git a/components/viz/host/host_frame_sink_manager.h b/components/viz/host/host_frame_sink_manager.h
+index 891beb58a32ab70662c4d7bf6634d09a62f70514..a16a8cf09eb734d555116cfbdd3c85cd3bc3bddf 100644
+--- a/components/viz/host/host_frame_sink_manager.h
++++ b/components/viz/host/host_frame_sink_manager.h
+@@ -351,6 +351,9 @@ class VIZ_HOST_EXPORT HostFrameSinkManager
+ 
+   void UpdateDebugRendererSettings(const DebugRendererSettings& debug_settings);
+ 
++  // False while the GPU process starts anew.
++  bool HasFrameSinkManager() const { return !!frame_sink_manager_; }
++
+   mojom::FrameSinksMetricsRecorder& GetFrameSinksMetricsRecorderForTest();
+   mojom::FrameSinkManagerTestApi& GetFrameSinkManagerTestApi();
+ 

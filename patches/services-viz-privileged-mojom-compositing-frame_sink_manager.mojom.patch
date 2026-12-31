@@ -1,0 +1,15 @@
+diff --git a/services/viz/privileged/mojom/compositing/frame_sink_manager.mojom b/services/viz/privileged/mojom/compositing/frame_sink_manager.mojom
+index bab4d6a1575d24f7ef7793f06a8c4d50b7542222..e5bfc7f70ab8da4cc45f07b1bdef6922dbf9165a 100644
+--- a/services/viz/privileged/mojom/compositing/frame_sink_manager.mojom
++++ b/services/viz/privileged/mojom/compositing/frame_sink_manager.mojom
+@@ -256,8 +256,8 @@ interface FrameSinkManager {
+       blink.mojom.ViewTransitionToken transition_token);
+ 
+   // Initializes FrameSinksMetricsRecorder to enable the collection of metrics
+-  // related to frame sinks.
+-  [RuntimeFeature=EnableVizTestApis]
++  // related to frame sinks. Not only for tests here: Brave measures with it how
++  // much each tab redraws.
+   CreateMetricsRecorderForTest(
+       pending_receiver<FrameSinksMetricsRecorder> receiver);
+ 

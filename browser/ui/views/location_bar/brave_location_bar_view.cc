@@ -21,6 +21,7 @@
 #include "brave/browser/ui/views/location_bar/brave_search_conversion/promotion_button_controller.h"
 #include "brave/browser/ui/views/location_bar/brave_search_conversion/promotion_button_view.h"
 #include "brave/browser/ui/views/location_bar/brave_shields_page_info_controller.h"
+#include "brave/browser/ui/views/location_bar/tab_load_button.h"
 #include "brave/browser/ui/views/location_bar/video_mirror_button.h"
 #include "brave/browser/ui/views/toolbar/brave_toolbar_view.h"
 #include "brave/components/commander/common/buildflags/buildflags.h"
@@ -28,6 +29,7 @@
 #include "brave/grit/brave_theme_resources.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/themes/theme_service_factory.h"
+#include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/layout_constants.h"
 #include "chrome/browser/ui/omnibox/omnibox_controller.h"
 #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
@@ -132,6 +134,17 @@ void BraveLocationBarView::Init() {
         std::make_unique<BraveShieldsPageInfoController>(location_icon_view());
   }
 
+  tab_load_button_ = AddChildView(std::make_unique<TabLoadButton>(
+      views::TypographyProvider::Get().GetFont(
+          CONTEXT_OMNIBOX_PRIMARY, views::style::STYLE_BODY_3_EMPHASIS),
+      this,
+      base::BindRepeating(&BraveLocationBarView::GetWebContents,
+                          base::Unretained(this)),
+      base::BindRepeating(
+          [](BrowserWindowInterface* browser) {
+            chrome::OpenTaskManager(browser);
+          },
+          base::Unretained(browser_.get()))));
   gpu_access_button_ = AddChildView(std::make_unique<GpuAccessButton>(
       views::TypographyProvider::Get().GetFont(
           CONTEXT_OMNIBOX_PRIMARY, views::style::STYLE_BODY_3_EMPHASIS),
@@ -190,6 +203,10 @@ void BraveLocationBarView::Update(content::WebContents* contents) {
   // may not be initialized yet
   if (brave_actions_) {
     brave_actions_->Update();
+  }
+
+  if (tab_load_button_) {
+    tab_load_button_->Update();
   }
 
   if (gpu_access_button_) {
@@ -254,6 +271,9 @@ void BraveLocationBarView::OnChangedImpl(bool suppress_animations) {
 
 std::vector<views::View*> BraveLocationBarView::GetLeftMostTrailingViews() {
   std::vector<views::View*> views;
+  if (tab_load_button_) {
+    views.push_back(tab_load_button_);
+  }
   if (video_mirror_button_) {
     views.push_back(video_mirror_button_);
     views.push_back(video_mirror_code_field_);
@@ -294,6 +314,10 @@ int BraveLocationBarView::GetMinimumTrailingWidth() const {
   int trailing_width = LocationBarView::GetMinimumTrailingWidth();
   const int elem_pad =
       GetLayoutConstant(LayoutConstant::kLocationBarElementPadding);
+
+  if (tab_load_button_ && tab_load_button_->GetVisible()) {
+    trailing_width += tab_load_button_->GetMinimumSize().width() + elem_pad;
+  }
 
   if (video_mirror_button_ && video_mirror_button_->GetVisible()) {
     trailing_width +=

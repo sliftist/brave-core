@@ -1,0 +1,17 @@
+diff --git a/components/viz/service/frame_sinks/compositor_frame_sink_support.cc b/components/viz/service/frame_sinks/compositor_frame_sink_support.cc
+index 58af94d026761fc06831af38a11c523de8f9e6b6..b00e811464c02db2fbbcc1e8613af2123b142af0 100644
+--- a/components/viz/service/frame_sinks/compositor_frame_sink_support.cc
++++ b/components/viz/service/frame_sinks/compositor_frame_sink_support.cc
+@@ -802,6 +802,12 @@ SubmitResult CompositorFrameSinkSupport::MaybeSubmitCompositorFrame(
+     return SubmitResult::INVALID_BEGIN_FRAME_ACK;
+   }
+ 
++  if (frame_sink_manager_->frame_counter()) {
++    frame_sink_manager_->frame_counter()->AddDamage(
++        frame_sink_id_,
++        frame.render_pass_list.back()->damage_rect.size().Area64());
++  }
++
+   CHECK(callback_received_begin_frame_);
+   CHECK(callback_received_receive_ack_);
+ 

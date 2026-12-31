@@ -1,0 +1,16 @@
+diff --git a/services/viz/privileged/mojom/compositing/frame_sinks_metrics_recorder.mojom b/services/viz/privileged/mojom/compositing/frame_sinks_metrics_recorder.mojom
+index 4df54057f68ecabe21a757e189002ea54c8aea92..d689ea1bb2650f63cb42a542e9ce49ecbbb4e328 100644
+--- a/services/viz/privileged/mojom/compositing/frame_sinks_metrics_recorder.mojom
++++ b/services/viz/privileged/mojom/compositing/frame_sinks_metrics_recorder.mojom
+@@ -21,6 +21,11 @@ struct FrameCountingPerSinkData {
+ 
+   // Collected number of presented frames for the specified bucket size.
+   array<uint16> presented_frames;
++
++  FrameSinkId frame_sink_id;
++
++  // The area that was redrawn, summed over all frames.
++  uint64 damaged_pixels;
+ };
+ 
+ // Response from StopFrameCounting that contains counted frames for all

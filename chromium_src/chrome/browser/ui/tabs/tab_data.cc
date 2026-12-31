@@ -9,6 +9,7 @@
 
 #include "base/check.h"
 #include "base/feature_list.h"
+#include "brave/browser/ui/tabs/public/tab_load.h"
 #include "brave/browser/ui/tabs/shared_pinned_tab_service.h"
 #include "brave/browser/ui/tabs/shared_pinned_tab_service_factory.h"
 #include "brave/components/constants/webui_url_constants.h"
@@ -105,6 +106,11 @@ tabs::TabData MaybeApplyBraveTabDataOverrides(tabs::TabInterface* tab,
     } else if (url.host() == kWelcomeHost || url.host() == kRewardsPageHost) {
       data.should_themify_favicon = false;
     }
+  }
+
+  // Not part of the title itself, by which windows and tabs are recognized.
+  if (const auto* load = tab_load::TabLoad::FromWebContents(contents)) {
+    data.title = load->GetTitlePrefix() + data.title;
   }
 
   return data;
