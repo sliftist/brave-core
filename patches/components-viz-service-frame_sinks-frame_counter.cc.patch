@@ -1,8 +1,17 @@
 diff --git a/components/viz/service/frame_sinks/frame_counter.cc b/components/viz/service/frame_sinks/frame_counter.cc
-index dcf3c3709e159fc62ce332fe9cd633fe76c7b810..acefdc789cb46d9fea856ed27fb8c0fcbe02600d 100644
+index dcf3c3709e159fc62ce332fe9cd633fe76c7b810..310100734986e4f2f15a18d78c4fea2ce7d0e0fd 100644
 --- a/components/viz/service/frame_sinks/frame_counter.cc
 +++ b/components/viz/service/frame_sinks/frame_counter.cc
-@@ -38,8 +38,7 @@ void FrameCounter::AddFrameSink(const FrameSinkId& frame_sink_id,
+@@ -34,20 +34,26 @@ FrameCounter::~FrameCounter() = default;
+ void FrameCounter::AddFrameSink(const FrameSinkId& frame_sink_id,
+                                 bool is_root,
+                                 std::string_view debug_label) {
+-  CHECK(!frame_sink_data_.contains(frame_sink_id));
++  // A window gets a new frame sink with the same id when it changes between GPU
++  // and CPU compositing. What was counted until then stays.
++  if (frame_sink_data_.contains(frame_sink_id)) {
++    return;
++  }
  
    auto per_sink_data = mojom::FrameCountingPerSinkData::New(
        is_root, static_cast<std::string>(debug_label), 0,
@@ -12,7 +21,20 @@ index dcf3c3709e159fc62ce332fe9cd633fe76c7b810..acefdc789cb46d9fea856ed27fb8c0fc
  
    frame_sink_data_[frame_sink_id] = std::move(per_sink_data);
  }
-@@ -73,6 +72,14 @@ void FrameCounter::AddPresentedFrame(const FrameSinkId& frame_sink_id,
+ 
+ void FrameCounter::AddPresentedFrame(const FrameSinkId& frame_sink_id,
+                                      base::TimeTicks present_timestamp) {
+-  auto& per_sink_data = frame_sink_data_[frame_sink_id];
+-  DCHECK(!per_sink_data.is_null());
++  auto it = frame_sink_data_.find(frame_sink_id);
++  if (it == frame_sink_data_.end()) {
++    return;
++  }
++  auto& per_sink_data = it->second;
+ 
+   if (start_time_ > present_timestamp) {
+     LOG(WARNING) << "Presentation timestamp is less than start time, skip.";
+@@ -73,6 +79,14 @@ void FrameCounter::AddPresentedFrame(const FrameSinkId& frame_sink_id,
    ++presented_frames[relative_index];
  }
  
