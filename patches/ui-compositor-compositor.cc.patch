@@ -1,8 +1,8 @@
 diff --git a/ui/compositor/compositor.cc b/ui/compositor/compositor.cc
-index fb3d79edb6cfe24b73f3522dd3c9113c16d532c7..7e7b695dba4f2a463681d8a3512ca83bdeca62b2 100644
+index fb3d79edb6cfe24b73f3522dd3c9113c16d532c7..8e7275ab7ed83ea16035d859ce233fe90dcdce7b 100644
 --- a/ui/compositor/compositor.cc
 +++ b/ui/compositor/compositor.cc
-@@ -690,6 +690,24 @@ void Compositor::SetAcceleratedWidget(gfx::AcceleratedWidget widget) {
+@@ -690,6 +690,27 @@ void Compositor::SetAcceleratedWidget(gfx::AcceleratedWidget widget) {
    }
  }
  
@@ -14,14 +14,17 @@ index fb3d79edb6cfe24b73f3522dd3c9113c16d532c7..7e7b695dba4f2a463681d8a3512ca83b
 +  if (!widget_valid_) {
 +    return;
 +  }
-+  // The display is made with the frame sink, which needs an invisible compositor
-+  // to be replaced.
++  // The display is made with the frame sink, which only an invisible
++  // LayerTreeHost can replace. SetVisible() would also tell the observers, which
++  // hide the contents of the window: its page would lose the focus and be told
++  // that it was hidden.
 +  const bool visible = IsVisible();
-+  SetVisible(false);
-+  SetAcceleratedWidget(ReleaseAcceleratedWidget());
-+  if (visible) {
-+    SetVisible(true);
++  if (visible && display_private_ && !pending_surface_copies_.empty()) {
++    display_private_->ForceImmediateDrawAndSwapIfPossible();
 +  }
++  host_->SetVisible(false);
++  SetAcceleratedWidget(ReleaseAcceleratedWidget());
++  host_->SetVisible(visible);
 +}
 +
  gfx::AcceleratedWidget Compositor::ReleaseAcceleratedWidget() {
